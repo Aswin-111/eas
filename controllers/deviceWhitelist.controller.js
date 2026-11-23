@@ -1,7 +1,9 @@
 // controllers/deviceWhitelist.controller.js
 //
 // Replaces controllers/session.controller.js entirely.
+import mongoose from "mongoose";
 import WhitelistedDevice from "../models/WhitelistedDevice.js";
+import { sendError, sendServerError } from "../middleware/respond.js";
 
 const deviceWhitelistController = {
   // ------------------------------------------
@@ -17,15 +19,12 @@ const deviceWhitelistController = {
       const added_by = req.admin?.username || "";
 
       if (!comp_code || !mac_address || !label) {
-        return res.status(400).json({
-          message: "comp_code, mac_address, and label are all required",
-        });
+        return sendError(res, 400, "comp_code, mac_address, and label are all required");
       }
 
       const existing = await WhitelistedDevice.findOne({ comp_code, mac_address }).lean();
       if (existing) {
-        return res.status(409).json({
-          message: "This device is already whitelisted for this comp_code",
+        return sendError(res, 409, "This device is already whitelisted for this comp_code", {
           data: existing,
         });
       }
@@ -43,15 +42,9 @@ const deviceWhitelistController = {
       });
     } catch (error) {
       if (error?.code === 11000) {
-        return res.status(409).json({
-          message: "This device is already whitelisted for this comp_code",
-        });
+        return sendError(res, 409, "This device is already whitelisted for this comp_code");
       }
-      console.error("addWhitelistedDevice error:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
-      });
+      return sendServerError(res, error, "addWhitelistedDevice");
     }
   },
 
@@ -65,10 +58,13 @@ const deviceWhitelistController = {
       const label = String(req.body?.label || "").trim();
 
       if (!device_id) {
-        return res.status(400).json({ message: "device_id is required" });
+        return sendError(res, 400, "device_id is required");
       }
       if (!label) {
-        return res.status(400).json({ message: "label is required" });
+        return sendError(res, 400, "label is required");
+      }
+      if (!mongoose.Types.ObjectId.isValid(device_id)) {
+        return sendError(res, 404, "Whitelisted device not found");
       }
 
       const updated = await WhitelistedDevice.findByIdAndUpdate(
@@ -78,7 +74,7 @@ const deviceWhitelistController = {
       );
 
       if (!updated) {
-        return res.status(404).json({ message: "Whitelisted device not found" });
+        return sendError(res, 404, "Whitelisted device not found");
       }
 
       return res.status(200).json({
@@ -86,11 +82,7 @@ const deviceWhitelistController = {
         data: updated,
       });
     } catch (error) {
-      console.error("editWhitelistedDevice error:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
-      });
+      return sendServerError(res, error, "editWhitelistedDevice");
     }
   },
 
@@ -103,7 +95,7 @@ const deviceWhitelistController = {
       const comp_code = String(req.query?.comp_code || "").trim();
 
       if (!comp_code) {
-        return res.status(400).json({ message: "comp_code is required" });
+        return sendError(res, 400, "comp_code is required");
       }
 
       const devices = await WhitelistedDevice.find({ comp_code })
@@ -116,11 +108,7 @@ const deviceWhitelistController = {
         data: devices,
       });
     } catch (error) {
-      console.error("getWhitelistedDevices error:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
-      });
+      return sendServerError(res, error, "getWhitelistedDevices");
     }
   },
 
@@ -132,22 +120,21 @@ const deviceWhitelistController = {
       const { device_id } = req.params;
 
       if (!device_id) {
-        return res.status(400).json({ message: "device_id is required" });
+        return sendError(res, 400, "device_id is required");
+      }
+      if (!mongoose.Types.ObjectId.isValid(device_id)) {
+        return sendError(res, 404, "Whitelisted device not found");
       }
 
       const result = await WhitelistedDevice.deleteOne({ _id: device_id });
 
       if (result.deletedCount === 0) {
-        return res.status(404).json({ message: "Whitelisted device not found" });
+        return sendError(res, 404, "Whitelisted device not found");
       }
 
       return res.status(200).json({ message: "Device removed from whitelist" });
     } catch (error) {
-      console.error("removeWhitelistedDevice error:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
-      });
+      return sendServerError(res, error, "removeWhitelistedDevice");
     }
   },
 };

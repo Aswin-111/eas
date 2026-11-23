@@ -1,3 +1,6 @@
 /node_modules
 .env
 bill.html
+# Secrets / credential fixtures (kept locally, never committed)
+scripts/ezbiz.usermasts.json
+hash.js

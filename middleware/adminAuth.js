@@ -1,54 +1,32 @@
-import jwt from "jsonwebtoken";
-import dotenv from "dotenv";
-
-dotenv.config();
+import { extractToken, verifyToken } from "./token.js";
+import { sendError } from "./respond.js";
 
 const adminAuth = (req, res, next) => {
-    try {
-        let token = null;
+    const token = extractToken(req);
 
-        // 1️⃣ Extract token
-        const authHeader = req.headers.authorization;
-        if (authHeader && authHeader.startsWith("Bearer ")) {
-            token = authHeader.split(" ")[1];
-        }
-
-        // fallback
-        if (!token && req.header("x-auth-token")) {
-            token = req.header("x-auth-token");
-        }
-
-        if (!token) {
-            return res.status(401).json({
-                message: "No token provided",
-            });
-        }
-
-        // 2️⃣ Verify token
-        const decoded = jwt.verify(
-            token,
-            process.env.JWT_SECRET || "supersecret"
-        );
-
-        // 3️⃣ Strict admin validation
-        if (!decoded.user || decoded.user.role !== "admin") {
-            return res.status(403).json({
-                message: "Access denied: Admins only",
-            });
-        }
-
-        // 4️⃣ Attach admin info
-        req.admin = {
-            id: decoded.user.admin_id,
-            username: decoded.user.username,
-        };
-
-        next();
-    } catch (error) {
-        return res.status(401).json({
-            message: "Invalid or expired token",
-        });
+    if (!token) {
+        return sendError(res, 401, "No token provided");
     }
+
+    let decoded;
+    try {
+        decoded = verifyToken(token);
+    } catch {
+        return sendError(res, 401, "Invalid or expired token");
+    }
+
+    // Strict admin validation
+    if (!decoded.user || decoded.user.role !== "admin") {
+        return sendError(res, 403, "Access denied: Admins only");
+    }
+
+    req.admin = {
+        id: decoded.user.admin_id,
+        username: decoded.user.username,
+    };
+    req.tokenSrc = decoded.src;
+
+    next();
 };
 
 export default adminAuth;
