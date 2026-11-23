@@ -19,7 +19,7 @@
     "bullmq": "^5.79.2",
     "cors": "^2.8.5",
     "dotenv": "^16.6.1",
-    "express": "^4.21.2",
+    "express": "^4.22.3",
     "ioredis": "^5.11.1",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.6",
@@ -34,5 +34,8 @@
     "nodemon": "^3.1.9",
     "supertest": "^7.3.2",
     "vitest": "^3.2.7"
+  },
+  "overrides": {
+    "qs": "^6.17.1"
   }
 }
