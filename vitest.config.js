@@ -16,7 +16,7 @@ export default defineConfig({
     },
     coverage: {
       provider: "v8",
-      include: ["utils/**", "services/**", "middleware/**", "controllers/**", "config/jwt.js", "createApp.js", "queues/**", "scripts/check-order-totals.js"],
+      include: ["utils/**", "services/**", "middleware/**", "controllers/**", "config/jwt.js", "createApp.js", "queues/**", "scripts/check-order-totals.js", "scripts/check-tax-settings.js"],
       reporter: ["text-summary", "json-summary", "text"],
     },
   },
