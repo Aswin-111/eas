@@ -20,6 +20,9 @@ import { enqueueItemSyncBatch, getBatchStatus } from "../queues/itemSyncQueue.js
 import * as orderService from "../services/orderService.js";
 import { toPaise, fromPaise } from "../utils/money.js";
 
+// Error details only outside production (never a stack).
+const devError = (error) => (process.env.NODE_ENV === "production" ? {} : { error: error?.message });
+
 // Error body with both keys (middlewares historically sent msg, controllers message).
 const sendErr = (res, status, message, extra = {}) => res.status(status).json({ msg: message, message, ...extra });
 const handleOrderError = (res, where, error) => {
@@ -169,8 +172,8 @@ const custController = {
     } catch (error) {
       console.error("getAllUsers error:", error);
       return res.status(500).json({
-        message: "Internal Server Error",
-        error: error.message,
+        msg: "Internal Server Error", message: "Internal Server Error",
+        ...devError(error),
       });
     }
   },
@@ -298,8 +301,8 @@ getAllShopDetails: async (req, res) => {
     console.error("getAllShopDetails error:", error);
 
     return res.status(500).json({
-      message: "Internal server error",
-      error: error.message,
+      msg: "Internal server error", message: "Internal server error",
+      ...devError(error),
     });
   }
 },
@@ -323,7 +326,7 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       res
         .status(500)
-        .json({ message: "Error creating customers", error: error.message });
+        .json({ msg: "Error creating customers", message: "Error creating customers", ...devError(error) });
     }
   },
 
@@ -342,7 +345,7 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       res
         .status(500)
-        .json({ message: "Error creating items", error: error.message });
+        .json({ msg: "Error creating items", message: "Error creating items", ...devError(error) });
     }
   },
   addCompanies: async (req, res) => {
@@ -418,7 +421,7 @@ getAllShopDetails: async (req, res) => {
       }
       res
         .status(500)
-        .json({ message: "Internal server error", error: error.message });
+        .json({ msg: "Internal server error", message: "Internal server error", ...devError(error) });
     }
   },
 
@@ -490,7 +493,7 @@ getAllShopDetails: async (req, res) => {
 
       return res
         .status(500)
-        .json({ message: "Internal server error", error: error.message });
+        .json({ msg: "Internal server error", message: "Internal server error", ...devError(error) });
     }
   },
   createCustomer: async (req, res) => {
@@ -539,7 +542,7 @@ getAllShopDetails: async (req, res) => {
         });
       }
 
-      return res.status(500).json({ message: "Internal server error", error: error.message });
+      return res.status(500).json({ msg: "Internal server error", message: "Internal server error", ...devError(error) });
     }
   },
   getOrderReports: async (req, res) => {
@@ -744,8 +747,8 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       console.error("getOrderReports error:", error);
       return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
+        msg: "Internal server error", message: "Internal server error",
+        ...devError(error),
       });
     }
   },
@@ -878,8 +881,8 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       console.error("getOrderDetails error:", error);
       return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
+        msg: "Internal server error", message: "Internal server error",
+        ...devError(error),
       });
     }
   },
@@ -1073,7 +1076,7 @@ getAllShopDetails: async (req, res) => {
       console.error("Error deleting user records:", error);
       res
         .status(500)
-        .json({ message: "Internal server error", error: error.message });
+        .json({ msg: "Internal server error", message: "Internal server error", ...devError(error) });
     }
   },
   deleteCustMast: async (req, res) => {
@@ -1102,7 +1105,7 @@ getAllShopDetails: async (req, res) => {
       console.error("Error deleting custmast records:", error);
       res
         .status(500)
-        .json({ message: "Internal server error", error: error.message });
+        .json({ msg: "Internal server error", message: "Internal server error", ...devError(error) });
     }
   },
 
@@ -1350,8 +1353,8 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       console.error("getPendingOrders error:", error);
       return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
+        msg: "Internal server error", message: "Internal server error",
+        ...devError(error),
       });
     }
   },
@@ -1371,6 +1374,10 @@ getAllShopDetails: async (req, res) => {
       }
       if (!status_flag) {
         return res.status(400).json({ message: "status_flag is required" });
+      }
+      const normalizedStatus = String(status_flag).trim().toUpperCase();
+      if (normalizedStatus !== "N" && normalizedStatus !== "Y") {
+        return res.status(400).json({ message: "status_flag must be N or Y" });
       }
 
       // 2. Find and Update
@@ -1403,8 +1410,8 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       console.error("updateOrderStatus error:", error);
       return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
+        msg: "Internal server error", message: "Internal server error",
+        ...devError(error),
       });
     }
   },
@@ -1431,7 +1438,20 @@ getAllShopDetails: async (req, res) => {
             .status(400)
             .json({ message: "updated_since must be a valid date/ISO string" });
         }
-        q.updatedAt = { $gt: dt };
+        if (last_id) {
+          // Tie-breaker: with updated_since + last_id (both from the previous
+          // page's next_updated_since / next_last_id) rows sharing the boundary
+          // timestamp are neither skipped nor repeated.
+          if (!mongoose.Types.ObjectId.isValid(last_id)) {
+            return res.status(400).json({ message: "last_id must be a valid ObjectId" });
+          }
+          q.$or = [
+            { updatedAt: { $gt: dt } },
+            { updatedAt: dt, _id: { $gt: new mongoose.Types.ObjectId(last_id) } },
+          ];
+        } else {
+          q.updatedAt = { $gt: dt };
+        }
       } else if (last_id) {
         if (!mongoose.Types.ObjectId.isValid(last_id)) {
           return res.status(400).json({ message: "last_id must be a valid ObjectId" });
@@ -1511,7 +1531,20 @@ getAllShopDetails: async (req, res) => {
             .status(400)
             .json({ message: "updated_since must be a valid date/ISO string" });
         }
-        q.updatedAt = { $gt: dt };
+        if (last_id) {
+          // Tie-breaker: with updated_since + last_id (both from the previous
+          // page's next_updated_since / next_last_id) rows sharing the boundary
+          // timestamp are neither skipped nor repeated.
+          if (!mongoose.Types.ObjectId.isValid(last_id)) {
+            return res.status(400).json({ message: "last_id must be a valid ObjectId" });
+          }
+          q.$or = [
+            { updatedAt: { $gt: dt } },
+            { updatedAt: dt, _id: { $gt: new mongoose.Types.ObjectId(last_id) } },
+          ];
+        } else {
+          q.updatedAt = { $gt: dt };
+        }
       } else if (last_id) {
         if (!mongoose.Types.ObjectId.isValid(last_id)) {
           return res.status(400).json({ message: "last_id must be a valid ObjectId" });
@@ -1625,8 +1658,8 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       console.error("deleteAllCustMast error:", error);
       return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
+        msg: "Internal server error", message: "Internal server error",
+        ...devError(error),
       });
     }
   },
@@ -1660,8 +1693,8 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       console.error("deleteAllItemMast error:", error);
       return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
+        msg: "Internal server error", message: "Internal server error",
+        ...devError(error),
       });
     }
   },
@@ -1695,8 +1728,8 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       console.error("deleteAllUserMast error:", error);
       return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
+        msg: "Internal server error", message: "Internal server error",
+        ...devError(error),
       });
     }
   },
@@ -1812,8 +1845,8 @@ getAllShopDetails: async (req, res) => {
     } catch (error) {
       console.error("getAllCompanies error:", error);
       return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
+        msg: "Internal server error", message: "Internal server error",
+        ...devError(error),
       });
     }
   },
