@@ -150,6 +150,8 @@ export async function getBatchStatus(batch_id) {
     modified: Number(data.modified || 0),
     upserted: Number(data.upserted || 0),
     errors: JSON.parse(data.errors || "[]"),
+    // Used by getSyncStatus for the tenant check; not sent to clients.
+    comp_codes: JSON.parse(data.comp_codes || "[]"),
     created_at: Number(data.created_at || 0),
     updated_at: Number(data.updated_at || 0),
   };

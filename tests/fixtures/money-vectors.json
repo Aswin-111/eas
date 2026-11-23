@@ -1,0 +1,1071 @@
+{
+  "version": 1,
+  "vectors": [
+    {
+      "name": "cart A: 8-line test cart",
+      "lines": [
+        {
+          "qty": 1,
+          "rate": 1.3,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 3,
+          "rate": 84.75,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 2,
+          "rate": 250,
+          "tax": 12,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 1.5,
+          "rate": 45.5,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 10,
+          "rate": 20,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 2
+        },
+        {
+          "qty": 4,
+          "rate": 99.99,
+          "tax": 12,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 1,
+          "rate": 150,
+          "tax": 28,
+          "disc": 0,
+          "cess": 12,
+          "free": 0
+        },
+        {
+          "qty": 2,
+          "rate": 1.65,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          136,
+          30001,
+          50400,
+          7166,
+          21000,
+          43676,
+          19200,
+          346
+        ],
+        "total_paise": 171925,
+        "taxable_paise": 151706,
+        "tax_paise": 20219,
+        "disc_paise": 6000
+      }
+    },
+    {
+      "name": "cart B: half-paisa lines",
+      "lines": [
+        {
+          "qty": 1,
+          "rate": 1.3,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 2,
+          "rate": 1.65,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 3,
+          "rate": 1.3,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          136,
+          346,
+          409
+        ],
+        "total_paise": 891,
+        "taxable_paise": 850,
+        "tax_paise": 41,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "cart C: cess line (cess not charged)",
+      "lines": [
+        {
+          "qty": 1,
+          "rate": 150,
+          "tax": 28,
+          "disc": 0,
+          "cess": 12,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          19200
+        ],
+        "total_paise": 19200,
+        "taxable_paise": 15000,
+        "tax_paise": 4200,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "fractional qty 0.5",
+      "lines": [
+        {
+          "qty": 0.5,
+          "rate": 80,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          4200
+        ],
+        "total_paise": 4200,
+        "taxable_paise": 4000,
+        "tax_paise": 200,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "fractional qty 2.75",
+      "lines": [
+        {
+          "qty": 2.75,
+          "rate": 33.33,
+          "tax": 12,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          10266
+        ],
+        "total_paise": 10266,
+        "taxable_paise": 9166,
+        "tax_paise": 1100,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "fractional qty 0.001",
+      "lines": [
+        {
+          "qty": 0.001,
+          "rate": 1234.56,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          146
+        ],
+        "total_paise": 146,
+        "taxable_paise": 123,
+        "tax_paise": 23,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "100% discount",
+      "lines": [
+        {
+          "qty": 3,
+          "rate": 500,
+          "tax": 18,
+          "disc": 100,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          0
+        ],
+        "total_paise": 0,
+        "taxable_paise": 0,
+        "tax_paise": 0,
+        "disc_paise": 150000
+      }
+    },
+    {
+      "name": "100% discount mixed",
+      "lines": [
+        {
+          "qty": 3,
+          "rate": 500,
+          "tax": 18,
+          "disc": 100,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 1,
+          "rate": 10,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          0,
+          1050
+        ],
+        "total_paise": 1050,
+        "taxable_paise": 1000,
+        "tax_paise": 50,
+        "disc_paise": 150000
+      }
+    },
+    {
+      "name": "free goods only change nothing",
+      "lines": [
+        {
+          "qty": 10,
+          "rate": 20,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 2
+        },
+        {
+          "qty": 10,
+          "rate": 20,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          21000,
+          21000
+        ],
+        "total_paise": 42000,
+        "taxable_paise": 40000,
+        "tax_paise": 2000,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "large free qty",
+      "lines": [
+        {
+          "qty": 24,
+          "rate": 12.5,
+          "tax": 12,
+          "disc": 0,
+          "cess": 0,
+          "free": 100
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          33600
+        ],
+        "total_paise": 33600,
+        "taxable_paise": 30000,
+        "tax_paise": 3600,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "cess 1%",
+      "lines": [
+        {
+          "qty": 2,
+          "rate": 99,
+          "tax": 28,
+          "disc": 0,
+          "cess": 1,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          25344
+        ],
+        "total_paise": 25344,
+        "taxable_paise": 19800,
+        "tax_paise": 5544,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "cess with discount",
+      "lines": [
+        {
+          "qty": 1,
+          "rate": 1000,
+          "tax": 28,
+          "disc": 5,
+          "cess": 60,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          121600
+        ],
+        "total_paise": 121600,
+        "taxable_paise": 95000,
+        "tax_paise": 26600,
+        "disc_paise": 5000
+      }
+    },
+    {
+      "name": "large amount",
+      "lines": [
+        {
+          "qty": 1000,
+          "rate": 999999.99,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          117999998820
+        ],
+        "total_paise": 117999998820,
+        "taxable_paise": 99999999000,
+        "tax_paise": 17999999820,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "large qty",
+      "lines": [
+        {
+          "qty": 250000,
+          "rate": 0.37,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          9712500
+        ],
+        "total_paise": 9712500,
+        "taxable_paise": 9250000,
+        "tax_paise": 462500,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "zero tax",
+      "lines": [
+        {
+          "qty": 4,
+          "rate": 25,
+          "tax": 0,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          10000
+        ],
+        "total_paise": 10000,
+        "taxable_paise": 10000,
+        "tax_paise": 0,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "zero rate",
+      "lines": [
+        {
+          "qty": 5,
+          "rate": 0,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          0
+        ],
+        "total_paise": 0,
+        "taxable_paise": 0,
+        "tax_paise": 0,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "tiny rate",
+      "lines": [
+        {
+          "qty": 1,
+          "rate": 0.01,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          1
+        ],
+        "total_paise": 1,
+        "taxable_paise": 1,
+        "tax_paise": 0,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "tax 28",
+      "lines": [
+        {
+          "qty": 7,
+          "rate": 84.38,
+          "tax": 28,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          75604
+        ],
+        "total_paise": 75604,
+        "taxable_paise": 59066,
+        "tax_paise": 16538,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "discount 33.33",
+      "lines": [
+        {
+          "qty": 3,
+          "rate": 149,
+          "tax": 12,
+          "disc": 33.33,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          33378
+        ],
+        "total_paise": 33378,
+        "taxable_paise": 29801,
+        "tax_paise": 3577,
+        "disc_paise": 14899
+      }
+    },
+    {
+      "name": "discount 2.5 rep rate",
+      "lines": [
+        {
+          "qty": 4,
+          "rate": 99.99,
+          "tax": 12,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          43676
+        ],
+        "total_paise": 43676,
+        "taxable_paise": 38996,
+        "tax_paise": 4680,
+        "disc_paise": 1000
+      }
+    },
+    {
+      "name": "netrate 100 incl 18%",
+      "lines": [
+        {
+          "qty": 1,
+          "rate": 84.75,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          10000
+        ],
+        "total_paise": 10000,
+        "taxable_paise": 8475,
+        "tax_paise": 1525,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "netrate 100 incl 18% x3",
+      "lines": [
+        {
+          "qty": 3,
+          "rate": 84.75,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          30001
+        ],
+        "total_paise": 30001,
+        "taxable_paise": 25425,
+        "tax_paise": 4576,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "wholesale 112 incl 18% x3",
+      "lines": [
+        {
+          "qty": 3,
+          "rate": 94.92,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          33602
+        ],
+        "total_paise": 33602,
+        "taxable_paise": 28476,
+        "tax_paise": 5126,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "rounding edge 1.10@5 x3",
+      "lines": [
+        {
+          "qty": 3,
+          "rate": 1.1,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          346
+        ],
+        "total_paise": 346,
+        "taxable_paise": 330,
+        "tax_paise": 16,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "rounding edge 1.80@5 x1.5",
+      "lines": [
+        {
+          "qty": 1.5,
+          "rate": 1.8,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          283
+        ],
+        "total_paise": 283,
+        "taxable_paise": 270,
+        "tax_paise": 13,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "many lines",
+      "lines": [
+        {
+          "qty": 1,
+          "rate": 1,
+          "tax": 0,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 2,
+          "rate": 4.17,
+          "tax": 5,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 3,
+          "rate": 7.34,
+          "tax": 12,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 4,
+          "rate": 10.51,
+          "tax": 18,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 5,
+          "rate": 13.68,
+          "tax": 28,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 6,
+          "rate": 16.85,
+          "tax": 0,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 7,
+          "rate": 20.02,
+          "tax": 5,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 1,
+          "rate": 23.19,
+          "tax": 12,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 2,
+          "rate": 26.36,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 3,
+          "rate": 29.53,
+          "tax": 28,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 4,
+          "rate": 32.7,
+          "tax": 0,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 5,
+          "rate": 35.87,
+          "tax": 5,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 6,
+          "rate": 39.04,
+          "tax": 12,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 7,
+          "rate": 42.21,
+          "tax": 18,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 1,
+          "rate": 45.38,
+          "tax": 28,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 2,
+          "rate": 48.55,
+          "tax": 0,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 3,
+          "rate": 51.72,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 4,
+          "rate": 54.89,
+          "tax": 12,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 5,
+          "rate": 58.06,
+          "tax": 18,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 6,
+          "rate": 61.23,
+          "tax": 28,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 7,
+          "rate": 64.4,
+          "tax": 0,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 1,
+          "rate": 67.57,
+          "tax": 5,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 2,
+          "rate": 70.74,
+          "tax": 12,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 3,
+          "rate": 73.91,
+          "tax": 18,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 4,
+          "rate": 77.08,
+          "tax": 28,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 5,
+          "rate": 80.25,
+          "tax": 0,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 6,
+          "rate": 83.42,
+          "tax": 5,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 7,
+          "rate": 86.59,
+          "tax": 12,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 1,
+          "rate": 89.76,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 2,
+          "rate": 92.93,
+          "tax": 28,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 3,
+          "rate": 96.1,
+          "tax": 0,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 4,
+          "rate": 99.27,
+          "tax": 5,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 5,
+          "rate": 102.44,
+          "tax": 12,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 6,
+          "rate": 105.61,
+          "tax": 18,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 7,
+          "rate": 108.78,
+          "tax": 28,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 1,
+          "rate": 111.95,
+          "tax": 0,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 2,
+          "rate": 115.12,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 3,
+          "rate": 118.29,
+          "tax": 12,
+          "disc": 2.5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 4,
+          "rate": 121.46,
+          "tax": 18,
+          "disc": 5,
+          "cess": 0,
+          "free": 0
+        },
+        {
+          "qty": 5,
+          "rate": 124.63,
+          "tax": 28,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          100,
+          854,
+          2343,
+          4465,
+          8755,
+          9857,
+          13979,
+          2338,
+          6221,
+          11056,
+          12426,
+          16949,
+          26235,
+          33994,
+          5518,
+          8739,
+          16292,
+          23976,
+          32543,
+          42322,
+          45080,
+          6917,
+          15053,
+          23548,
+          39465,
+          39122,
+          49927,
+          61098,
+          10592,
+          23195,
+          27388,
+          37524,
+          57366,
+          72903,
+          92594,
+          10075,
+          24175,
+          38752,
+          54463,
+          71787
+        ],
+        "total_paise": 1079986,
+        "taxable_paise": 946833,
+        "tax_paise": 133153,
+        "disc_paise": 46612
+      }
+    },
+    {
+      "name": "empty-ish single line qty 1",
+      "lines": [
+        {
+          "qty": 1,
+          "rate": 10,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          1050
+        ],
+        "total_paise": 1050,
+        "taxable_paise": 1000,
+        "tax_paise": 50,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "tax 5 disc 10 qty 12",
+      "lines": [
+        {
+          "qty": 12,
+          "rate": 42.86,
+          "tax": 5,
+          "disc": 10,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          48603
+        ],
+        "total_paise": 48603,
+        "taxable_paise": 46289,
+        "tax_paise": 2314,
+        "disc_paise": 5143
+      }
+    }
+  ]
+}

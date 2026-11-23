@@ -17,6 +17,18 @@ import path from "path";
 import { fileURLToPath } from "url";
 import bcrypt from "bcryptjs";
 import { enqueueItemSyncBatch, getBatchStatus } from "../queues/itemSyncQueue.js";
+import * as orderService from "../services/orderService.js";
+import { toPaise, fromPaise } from "../utils/money.js";
+
+// Error body with both keys (middlewares historically sent msg, controllers message).
+const sendErr = (res, status, message, extra = {}) => res.status(status).json({ msg: message, message, ...extra });
+const handleOrderError = (res, where, error) => {
+  if (error instanceof orderService.HttpError) return sendErr(res, error.status, error.message, error.extra);
+  console.error(`${where} error:`, error);
+  return sendErr(res, 500, "Internal server error");
+};
+import { sendError, sendServerError } from "../middleware/respond.js";
+import { compAccessAllowed } from "../middleware/billingGuard.js";
 
 // ==========================================
 // ✅ ADD THESE SCHEMAS & HELPERS
@@ -25,9 +37,11 @@ const round2 = (value) => {
   const num = Number(value || 0);
   return Math.round((num + Number.EPSILON) * 100) / 100;
 };
-const formatZodError = (error) => {
-  return error.errors.map((e) => ({
-    field: e.path.join("."),
+// Zod 4 exposes `.issues` (Zod 3 also had `.errors`); support both.
+export const formatZodError = (error) => {
+  const issues = error?.issues ?? error?.errors ?? [];
+  return issues.map((e) => ({
+    field: (e.path || []).join("."),
     message: e.message,
   }));
 };
@@ -64,8 +78,16 @@ const userMastSchema = z.array(
  
 // Small helper used by getAllShopDetails for safe regex search (was referenced
 // but never defined in the original file).
-function escapeRegex(str) {
+export function escapeRegex(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Search inputs: strings only (an object such as {"$ne":""} or an array from
+// ?x[]=... is ignored), trimmed, capped in length.
+const MAX_SEARCH_LEN = 100;
+export function searchParam(value) {
+  const v = Array.isArray(value) ? value[0] : value;
+  return typeof v === "string" ? v.trim().slice(0, MAX_SEARCH_LEN) : "";
 }
  
 async function getLatestCustNumber(comp_code) {
@@ -114,6 +136,23 @@ const toNum = (v, d = 0) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : d;
 };
+
+// /deletecompmast, /deleteitemmast: body comp_code must equal the token's.
+// Sends the error response and returns null when not allowed.
+function ownCompCodeForDelete(req, res) {
+  const raw = req.body?.comp_code;
+  const bodyCompCode = typeof raw === "string" || typeof raw === "number" ? String(raw).trim() : "";
+  const tokenCompCode = String(req.comp_code || "").trim();
+  if (!bodyCompCode) {
+    sendError(res, 400, "comp_code is required in the request body.");
+    return null;
+  }
+  if (!tokenCompCode || tokenCompCode !== bodyCompCode) {
+    sendError(res, 403, "Forbidden: you can delete only your own company data");
+    return null;
+  }
+  return bodyCompCode;
+}
 const custController = {
   getAllUsers: async (req, res) => {
     try {
@@ -142,8 +181,8 @@ const custController = {
       const pageNum = Math.max(Number(req.query.page || 1), 1);
       const limitNum = Math.max(Number(req.query.limit || 10), 1);
       const skip = (pageNum - 1) * limitNum;
-      const area = req.query.area?.trim();
-      const name = req.query.name?.trim();
+      const area = searchParam(req.query.area);
+      const name = searchParam(req.query.name);
       const compStr = String(comp_code).trim();
       const compNum = Number(comp_code);
 
@@ -154,7 +193,7 @@ const custController = {
       const query = {
         comp_code: { $in: compVariants },
         ...(area ? { cust_area: area } : {}),
-        ...(name ? { cust_name: { $regex: name, $options: "i" } } : {}),
+        ...(name ? { cust_name: { $regex: escapeRegex(name), $options: "i" } } : {}),
       };
 
       const totalMatching = await CustMast.countDocuments(query);
@@ -186,11 +225,7 @@ const custController = {
         totalPages: Math.ceil(totalMatching / limitNum),
       });
     } catch (error) {
-      console.error("getAllCust error:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
-      });
+      return sendServerError(res, error, "getAllCust");
     }
   },
 
@@ -681,8 +716,8 @@ getAllShopDetails: async (req, res) => {
 
       const totals = totalsAgg.length
         ? {
-          trx_total: totalsAgg[0].sum_trx_total,
-          trx_netamount: totalsAgg[0].sum_trx_netamount,
+          trx_total: fromPaise(Math.round(Number(totalsAgg[0].sum_trx_total || 0) * 100)),
+          trx_netamount: fromPaise(Math.round(Number(totalsAgg[0].sum_trx_netamount || 0) * 100)),
           count: totalsAgg[0].count,
         }
         : {
@@ -799,22 +834,8 @@ getAllShopDetails: async (req, res) => {
         }
       }
 
-      // 5) Recalculate summary from order items
-      const summary = items.reduce(
-        (acc, item) => {
-          acc.total_qty += Number(item.item_qty || 0);
-          acc.subtotal += Number(item.trx_total || 0);
-          acc.tax += Number(item.item_tax || 0);
-          acc.discount += Number(item.item_disc || 0);
-          return acc;
-        },
-        {
-          total_qty: 0,
-          subtotal: 0,
-          tax: 0,
-          discount: 0,
-        }
-      );
+      // 5) Summary in rupees (tax/discount are amounts, not % sums)
+      const summary = orderService.summariseStoredLines(items);
 
       // 6) Return response
       return res.status(200).json({
@@ -841,14 +862,18 @@ getAllShopDetails: async (req, res) => {
           discount: Number(item.item_disc || 0),
           cess: Number(item.item_cess || 0),
           total: Number(item.trx_total || 0),
+          free: Number(item.item_free || 0),
+          offer: item.item_offer || "",
+          netrate: Number(
+            item.item_netrate ??
+              Number(item.item_price || 0) * (1 + Number(item.item_tax || 0) / 100)
+          ),
+          item_uom: item.item_uom || "",
+          hsn_code: item.hsn_code || "",
         })),
 
-        computed_summary: {
-          total_qty: Number(summary.total_qty || 0),
-          subtotal: Number(summary.subtotal || 0),
-          tax: Number(summary.tax || 0),
-          discount: Number(summary.discount || 0),
-        },
+        // tax / discount are rupee amounts; taxable + tax === subtotal
+        computed_summary: summary,
       });
     } catch (error) {
       console.error("getOrderDetails error:", error);
@@ -936,127 +961,53 @@ getAllShopDetails: async (req, res) => {
 
   orders: async (req, res) => {
     try {
-      const { order_details, customer } = req.body;
-
       const comp_code = String(req.comp_code || "").trim();
       const user_id = String(req.user?.user_id || "").trim();
-
       if (!comp_code || !user_id) {
-        return res.status(401).json({
-          message: "Invalid token context",
-        });
+        return sendErr(res, 401, "Invalid token context");
       }
 
-      if (!Array.isArray(order_details) || order_details.length === 0) {
-        return res.status(400).json({
-          message: "order_details is required",
-        });
-      }
-
-      const lastOrder = await OrdMast.findOne({ comp_code })
-        .sort({ ord_no: -1 })
-        .lean();
-
-      const ord_no = lastOrder ? lastOrder.ord_no + 1 : 1;
-
-      const totalAmount = order_details.reduce(
-        (sum, item) => sum + Number(item.subtotal || 0),
-        0
-      );
-
-      const today = new Date().toISOString().split("T")[0];
-      const nowTime = new Date().toTimeString().split(" ")[0];
-
-      const ordMast = new OrdMast({
+      const { master, lines, duplicate } = await orderService.createOrder({
         comp_code,
-        ord_no,
-        ord_date: today,
-        ord_time: nowTime,
-
-        // customer details
-        act_code: String(customer?.code || "").trim(),
-        act_name: String(customer?.name || "").trim(),
-        act_phone: String(customer?.phone || "").trim(),
-        act_address: String(customer?.address || "").trim(),
-        act_area: String(customer?.area || "").trim(),
-        act_type: String(customer?.type || "").trim(),
-
-        trx_total: totalAmount,
-        trx_netamount: totalAmount,
-
-        // logged in app user
-        user_code: user_id,
-        status_flag: "N",
+        user_id,
+        user_name: req.user?.user_name,
+        body: req.body,
       });
-
-      const trxItems = order_details.map(
-        (item, index) =>
-          new OrdTrxfile({
-            comp_code,
-            ord_no,
-            line_no: index + 1,
-            ord_date: today,
-            item_code: item.item_code,
-            item_name: item.item_name,
-            item_qty: Number(item.qty || 0),
-            item_mrp: Number(item.item_mrp ?? item.mrp ?? 0),
-            item_price: Number(item.item_price1 ?? item.price ?? 0),
-            item_tax: Number(item.item_tax ?? item.tax ?? 0),
-            item_disc: Number(item.item_disc ?? item.discount ?? 0),
-            item_cess: Number(item.item_cess ?? item.cess ?? 0),
-            trx_total: Number(item.subtotal || 0),
-            status_flag: "N",
-          })
-      );
-
-      await ordMast.save();
-      await OrdTrxfile.insertMany(trxItems);
+      const ord_no = master.ord_no;
 
       let pdfBuffer;
       let renderer;
       try {
-        ({ pdfBuffer, renderer } = await billRenderer(
-          comp_code,
-          ord_no,
-          ordMast,
-          trxItems
-        ));
+        ({ pdfBuffer, renderer } = await billRenderer(comp_code, ord_no, master, lines));
       } catch (pdfErr) {
         // Both Chrome and PDFKit failed. The order IS saved - say so,
         // so nobody re-submits it.
         console.error(`Bill PDF failed for order ${ord_no}:`, pdfErr);
-        return res.status(500).json({
-          message: `Order #${ord_no} was saved, but the bill PDF could not be generated. Do not submit again.`,
-          ord_no,
-          order_saved: true,
-          error: pdfErr.message,
-        });
+        return sendErr(
+          res,
+          500,
+          `Order #${ord_no} was saved, but the bill PDF could not be generated. Do not submit again.`,
+          { ord_no, order_saved: true }
+        );
       }
 
       res.set("X-Bill-Renderer", renderer); // "chrome" or "pdfkit"
-      res.set(
-        "Content-Disposition",
-        `attachment; filename="bill_${ord_no}.pdf"`
-      );
+      res.set("X-Order-No", String(ord_no));
+      if (duplicate) res.set("X-Order-Duplicate", "1");
+      res.set("Content-Disposition", `attachment; filename="bill_${ord_no}.pdf"`);
       res.set("Content-Type", "application/pdf");
       res.send(pdfBuffer);
     } catch (error) {
+      if (error instanceof orderService.HttpError) return handleOrderError(res, "orders", error);
       console.error("Order Error:", error);
-      res.status(500).json({
-        message: "Order failed",
-        error: error.message,
-      });
+      return sendErr(res, 500, "Order failed");
     }
   },
   deleteCompMast: async (req, res) => {
     try {
-      const compCode = req.body.comp_code; // Get comp_code from request body
-
-      if (!compCode) {
-        return res
-          .status(400)
-          .json({ message: "comp_code is required in the request body." });
-      }
+      // Always restricted to the token's own company (regardless of BILLING_GUARD).
+      const compCode = ownCompCodeForDelete(req, res);
+      if (compCode === null) return;
 
       const result = await CompMast.deleteMany({ comp_code: compCode });
 
@@ -1071,21 +1022,14 @@ getAllShopDetails: async (req, res) => {
         });
       }
     } catch (error) {
-      console.error("Error deleting company records:", error);
-      res
-        .status(500)
-        .json({ message: "Internal server error", error: error.message });
+      return sendServerError(res, error, "deleteCompMast");
     }
   },
   deleteItemMast: async (req, res) => {
     try {
-      const compCode = req.body.comp_code; // Get comp_code from request body
-
-      if (!compCode) {
-        return res
-          .status(400)
-          .json({ message: "comp_code is required in the request body." });
-      }
+      // Always restricted to the token's own company (regardless of BILLING_GUARD).
+      const compCode = ownCompCodeForDelete(req, res);
+      if (compCode === null) return;
 
       const result = await ItemMast.deleteMany({ comp_code: compCode });
 
@@ -1100,10 +1044,7 @@ getAllShopDetails: async (req, res) => {
         });
       }
     } catch (error) {
-      console.error("Error deleting company records:", error);
-      res
-        .status(500)
-        .json({ message: "Internal server error", error: error.message });
+      return sendServerError(res, error, "deleteItemMast");
     }
   },
   deleteUserMast: async (req, res) => {
@@ -1172,8 +1113,7 @@ getAllShopDetails: async (req, res) => {
     try {
       const validation = itemMastSchema.safeParse(req.body);
       if (!validation.success) {
-        return res.status(400).json({
-          message: "Validation failed",
+        return sendError(res, 400, "Validation failed", {
           errors: formatZodError(validation.error),
         });
       }
@@ -1249,12 +1189,7 @@ getAllShopDetails: async (req, res) => {
         status_url: `/sync-status/${batch_id}`,
       });
     } catch (error) {
-      console.error("syncItemMast error:", error);
-      return res.status(500).json({
-        message: "Internal Server Error",
-        error: error.message,
-        stack: error.stack,
-      });
+      return sendServerError(res, error, "syncItemMast", "Internal Server Error");
     }
   },
 
@@ -1271,20 +1206,16 @@ getAllShopDetails: async (req, res) => {
 
       const status = await getBatchStatus(batch_id);
 
-      if (!status) {
-        return res.status(404).json({
-          message: "Batch not found or expired",
-          batch_id,
-        });
+      // Tenant check: the batch must contain the caller's company. Under
+      // BILLING_GUARD=enforce a foreign batch looks exactly like a missing one.
+      const { comp_codes, ...publicStatus } = status || {};
+      if (!status || !compAccessAllowed(req, comp_codes)) {
+        return sendError(res, 404, "Batch not found or expired", { batch_id });
       }
 
-      return res.status(200).json(status);
+      return res.status(200).json(publicStatus);
     } catch (error) {
-      console.error("getSyncStatus error:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
-      });
+      return sendServerError(res, error, "getSyncStatus");
     }
   },
 
@@ -1296,8 +1227,7 @@ getAllShopDetails: async (req, res) => {
     try {
       const validation = custMastSchema.safeParse(req.body);
       if (!validation.success) {
-        return res.status(400).json({
-          message: "Validation Failed",
+        return sendError(res, 400, "Validation Failed", {
           errors: formatZodError(validation.error),
         });
       }
@@ -1330,10 +1260,7 @@ getAllShopDetails: async (req, res) => {
         },
       });
     } catch (error) {
-      console.error("syncCustMast error:", error);
-      return res
-        .status(500)
-        .json({ message: "Internal Server Error", error: error.message });
+      return sendServerError(res, error, "syncCustMast", "Internal Server Error");
     }
   },
 
@@ -1345,8 +1272,7 @@ getAllShopDetails: async (req, res) => {
     try {
       const validation = userMastSchema.safeParse(req.body);
       if (!validation.success) {
-        return res.status(400).json({
-          message: "Validation Failed",
+        return sendError(res, 400, "Validation Failed", {
           errors: formatZodError(validation.error),
         });
       }
@@ -1395,10 +1321,7 @@ getAllShopDetails: async (req, res) => {
         },
       });
     } catch (error) {
-      console.error("syncUserMast error:", error);
-      return res
-        .status(500)
-        .json({ message: "Internal Server Error", error: error.message });
+      return sendServerError(res, error, "syncUserMast", "Internal Server Error");
     }
   },
 
@@ -1458,7 +1381,7 @@ getAllShopDetails: async (req, res) => {
           ord_no: Number(ord_no)
         },
         {
-          $set: { status_flag: String(status_flag) }
+          $set: { status_flag: normalizedStatus }
         },
         { new: true } // Return the updated document
       );
@@ -1561,10 +1484,7 @@ getAllShopDetails: async (req, res) => {
         count: enrichedDocs.length,
       });
     } catch (error) {
-      console.error("pullOrderMast error:", error);
-      return res
-        .status(500)
-        .json({ message: "Internal server error", error: error.message });
+      return sendServerError(res, error, "pullOrderMast");
     }
   },
 
@@ -1643,207 +1563,38 @@ getAllShopDetails: async (req, res) => {
         count: enrichedDocs.length,
       });
     } catch (error) {
-      console.error("pullOrderTrxfile error:", error);
-      return res
-        .status(500)
-        .json({ message: "Internal server error", error: error.message });
+      return sendServerError(res, error, "pullOrderTrxfile");
     }
   },
 
   updateOrderDetails: async (req, res) => {
     try {
-      const comp_code = String(req.comp_code).trim();
+      const comp_code = String(req.comp_code || "").trim();
       const user_code = String(req.user?.user_id || "").trim();
       const ord_no = Number(req.params.ord_no);
-
-      if (!comp_code || !user_code || !ord_no) {
-        return res.status(400).json({ message: "Invalid request context" });
+      if (!comp_code || !user_code || !Number.isSafeInteger(ord_no) || ord_no <= 0) {
+        return sendErr(res, 400, "Invalid request context");
       }
-
-      const { customer, items, ord_date, ord_time, status_flag } = req.body || {};
-
-      if (!Array.isArray(items) || items.length === 0) {
-        return res
-          .status(400)
-          .json({ message: "At least one item is required" });
-      }
-
-      const existingOrder = await OrdMast.findOne({
-        comp_code,
-        ord_no,
-        user_code,
-      });
-
-      if (!existingOrder) {
-        return res.status(404).json({ message: "Order not found" });
-      }
-
-  
-
-   
-
-      const normalizedItems = items.map((item, index) => {
-        const qty = toNum(item.qty, 0);
-        const price = toNum(item.price, 0);
-        const mrp = toNum(item.mrp, 0);
-        const tax = toNum(item.tax, 0);
-        const discount = toNum(item.discount, 0);
-        const cess = toNum(item.cess, 0);
-
-        const discountedBase = price - (price * discount) / 100;
-        const lineTax = (discountedBase * tax) / 100;
-        const lineCess = (discountedBase * cess) / 100;
-        const lineTotal = round2((discountedBase + lineTax + lineCess) * qty);
-
-        return {
-          line_no: index + 1,
-          item_code: String(item.item_code || "").trim(),
-          item_name: String(item.item_name || "").trim(),
-          item_qty: qty,
-          item_mrp: mrp,
-          item_price: price,
-          item_tax: tax,
-          item_disc: discount,
-          item_cess: cess,
-          trx_total: lineTotal,
-        };
-      });
-
-      const trx_total = round2(
-        normalizedItems.reduce((sum, item) => sum + item.trx_total, 0)
-      );
-
-      const trx_netamount = trx_total;
-
-      const trx_disc = round2(
-        normalizedItems.reduce((sum, item) => {
-          return sum + (((item.item_price * item.item_disc) / 100) * item.item_qty);
-        }, 0)
-      );
-
-      await OrdMast.updateOne(
-        { comp_code, ord_no, user_code },
-        {
-          $set: {
-            ord_date: ord_date || existingOrder.ord_date,
-            ord_time: ord_time || existingOrder.ord_time,
-            act_code: customer?.code ?? existingOrder.act_code,
-            act_name: customer?.name ?? existingOrder.act_name,
-            act_phone: customer?.phone ?? existingOrder.act_phone,
-            act_address: customer?.address ?? existingOrder.act_address,
-            act_area: customer?.area ?? existingOrder.act_area,
-            act_type: customer?.type ?? existingOrder.act_type,
-            status_flag: status_flag ?? existingOrder.status_flag,
-            trx_disc,
-            trx_total,
-            trx_netamount,
-          },
-        }
-      );
-
-      await OrdTrxfile.deleteMany({ comp_code, ord_no });
-
-      if (normalizedItems.length > 0) {
-        await OrdTrxfile.insertMany(
-          normalizedItems.map((item) => ({
-            comp_code,
-            ord_no,
-            ord_date: ord_date || existingOrder.ord_date,
-            line_no: item.line_no,
-            item_code: item.item_code,
-            item_name: item.item_name,
-            item_qty: item.item_qty,
-            item_mrp: item.item_mrp,
-            item_price: item.item_price,
-            item_tax: item.item_tax,
-            item_disc: item.item_disc,
-            item_cess: item.item_cess,
-            trx_total: item.trx_total,
-            status_flag: status_flag ?? existingOrder.status_flag,
-          }))
-        );
-      }
-
-      return res.status(200).json({
-        message: "Order updated successfully",
-        order: {
-          ord_no,
-          trx_total,
-          trx_netamount,
-          item_count: normalizedItems.length,
-        },
-      });
+      const order = await orderService.updateOrder({ comp_code, user_code, ord_no, body: req.body });
+      return res.status(200).json({ message: "Order updated successfully", order });
     } catch (error) {
-      console.error("updateOrderDetails error:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
-      });
+      return handleOrderError(res, "updateOrderDetails", error);
     }
   },
- deleteOrder: async (req, res) => {
-  try {
-    const comp_code = String(req.comp_code ?? "").trim();
-    const user_code = String(req.user?.user_id ?? "").trim();
-    const ord_no = Number(req.params.ord_no);
-
-    if (
-      !comp_code ||
-      !user_code ||
-      !Number.isSafeInteger(ord_no) ||
-      ord_no <= 0
-    ) {
-      return res.status(400).json({
-        message: "Invalid request context",
-      });
+  deleteOrder: async (req, res) => {
+    try {
+      const comp_code = String(req.comp_code ?? "").trim();
+      const user_code = String(req.user?.user_id ?? "").trim();
+      const ord_no = Number(req.params.ord_no);
+      if (!comp_code || !user_code || !Number.isSafeInteger(ord_no) || ord_no <= 0) {
+        return sendErr(res, 400, "Invalid request context");
+      }
+      const result = await orderService.deleteOrder({ comp_code, user_code, ord_no });
+      return res.status(200).json({ message: "Order deleted successfully", ...result });
+    } catch (error) {
+      return handleOrderError(res, "deleteOrder", error);
     }
-
-    const existingOrder = await OrdMast.findOne({
-      comp_code,
-      ord_no,
-      user_code,
-    }).lean();
-
-    if (!existingOrder) {
-      return res.status(404).json({
-        message: "Order not found",
-      });
-    }
-
-    const lineDeleteResult = await OrdTrxfile.deleteMany({
-      comp_code,
-      ord_no,
-    });
-
-    const orderDeleteResult = await OrdMast.deleteOne({
-      comp_code,
-      ord_no,
-      user_code,
-    });
-
-    if (orderDeleteResult.deletedCount !== 1) {
-      return res.status(409).json({
-        message: "Order master could not be deleted",
-        ord_no,
-        deletedLineItems: lineDeleteResult.deletedCount,
-      });
-    }
-
-    return res.status(200).json({
-      message: "Order deleted successfully",
-      ord_no,
-      deletedLineItems: lineDeleteResult.deletedCount,
-      deletedOrders: orderDeleteResult.deletedCount,
-    });
-  } catch (error) {
-    console.error("deleteOrder error:", error);
-
-    return res.status(500).json({
-      message: "Internal server error",
-      error: error.message,
-    });
-  }
-},
+  },
   deleteAllCustMast: async (req, res) => {
     try {
       const tokenCompCode = String(req.comp_code || "").trim();
@@ -1959,8 +1710,8 @@ getAllShopDetails: async (req, res) => {
       const pageNum = Math.max(Number(req.query.page || 1), 1);
       const limitNum = Math.max(Number(req.query.limit || 10), 1);
       const skip = (pageNum - 1) * limitNum;
-      const area = req.query.area?.trim();
-      const name = req.query.name?.trim();
+      const area = searchParam(req.query.area);
+      const name = searchParam(req.query.name);
 
       const query = {};
 
@@ -1972,7 +1723,7 @@ getAllShopDetails: async (req, res) => {
       }
 
       if (area) query.cust_area = area;
-      if (name) query.cust_name = { $regex: name, $options: "i" };
+      if (name) query.cust_name = { $regex: escapeRegex(name), $options: "i" };
 
       const totalMatching = await CustMast.countDocuments(query);
 
@@ -2004,22 +1755,29 @@ getAllShopDetails: async (req, res) => {
         totalPages: Math.ceil(totalMatching / limitNum),
       });
     } catch (error) {
-      console.error("getAllCustAdmin error:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
-      });
+      return sendServerError(res, error, "getAllCustAdmin");
     }
   },
   // ------------------------------------------
-  // ✅ ADMIN: List all distinct comp_codes from CustMast (searchable)
+  // ✅ ADMIN: List all comp_codes (CompMast ∪ CustMast, searchable), so a
+  // company with no customers yet can still be picked for whitelisting.
   // ------------------------------------------
   getAllCompCodes: async (req, res) => {
     try {
-      const search = String(req.query.search || "").trim();
+      const search = searchParam(req.query.search);
 
-      let compCodes = await CustMast.distinct("comp_code");
-      compCodes = compCodes.filter(Boolean).map(String);
+      const [fromCompanies, fromCustomers] = await Promise.all([
+        CompMast.distinct("comp_code"),
+        CustMast.distinct("comp_code"),
+      ]);
+      let compCodes = [
+        ...new Set(
+          [...fromCompanies, ...fromCustomers]
+            .filter((c) => c !== null && c !== undefined)
+            .map((c) => String(c).trim())
+            .filter(Boolean)
+        ),
+      ];
 
       if (search) {
         const lower = search.toLowerCase();
@@ -2033,11 +1791,7 @@ getAllShopDetails: async (req, res) => {
         data: compCodes,
       });
     } catch (error) {
-      console.error("getAllCompCodes error:", error);
-      return res.status(500).json({
-        message: "Internal server error",
-        error: error.message,
-      });
+      return sendServerError(res, error, "getAllCompCodes");
     }
   },
 
@@ -2072,12 +1826,13 @@ getAllShopDetails: async (req, res) => {
 const __dirname_ctrl = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS_DIR = path.join(__dirname_ctrl, "..", "assets");
 
-const escapeHtml = (v) =>
+export const escapeHtml = (v) =>
   String(v ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
 const money = (n) => Number(n || 0).toFixed(2);
 
@@ -2134,7 +1889,7 @@ async function generateHTMLBill(comp_code, ord_no, ordMast, trxItems) {
       <tr>
         <td>${index + 1}</td>
         <td class="item">${escapeHtml(item.item_name)}</td>
-        <td class="num">${escapeHtml(item.item_qty)}</td>
+        <td class="num">${escapeHtml(item.item_qty)}${Number(item.item_free) > 0 ? ` + ${escapeHtml(item.item_free)} free` : ""}</td>
         <td class="num">${money(item.item_mrp)}</td>
         <td class="num">${money(item.item_price)}</td>
         <td class="num">${money(item.item_tax)}</td>
@@ -2472,7 +2227,7 @@ async function generatePdfKitBill(comp_code, ord_no, ordMast, trxItems) {
       const values = {
         sl: i + 1,
         name: item.item_name || "",
-        qty: item.item_qty ?? 0,
+        qty: Number(item.item_free) > 0 ? `${item.item_qty ?? 0}+${item.item_free}` : item.item_qty ?? 0,
         mrp: money(item.item_mrp),
         rate: money(item.item_price),
         tax: money(item.item_tax),
