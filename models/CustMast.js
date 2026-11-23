@@ -20,6 +20,12 @@ const custMastSchema = new mongoose.Schema(
 
 custMastSchema.index({ comp_code: 1, cust_code: 1 }, { unique: true });
 custMastSchema.index({ comp_code: 1, cust_name: 1 }); // for alphabetical listing
+// /allcust sorts with a case-insensitive collation; only an index with the
+// same collation can serve that query (comp_code bounds + ordered by name).
+custMastSchema.index(
+  { comp_code: 1, cust_name: 1 },
+  { name: "comp_code_1_cust_name_1_ci", collation: { locale: "en", strength: 2 } }
+);
 
 const CustMast = mongoose.model("CustMast", custMastSchema);
 

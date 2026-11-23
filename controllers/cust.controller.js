@@ -598,6 +598,11 @@ getAllShopDetails: async (req, res) => {
 
       const orders = await OrdMast.aggregate([
         { $match: matchQuery },
+        // Page first, then join customers: the $lookup runs only for the
+        // page's rows instead of every matching order.
+        { $sort: { createdAt: -1, _id: -1 } },
+        { $skip: skip },
+        { $limit: limitNum },
 
         {
           $lookup: {
@@ -698,9 +703,8 @@ getAllShopDetails: async (req, res) => {
           },
         },
 
-        { $sort: { createdAt: -1 } },
-        { $skip: skip },
-        { $limit: limitNum },
+        // Re-apply the order ($lookup does not guarantee it is preserved).
+        { $sort: { createdAt: -1, _id: -1 } },
       ]);
 
       const total = await OrdMast.countDocuments(matchQuery);

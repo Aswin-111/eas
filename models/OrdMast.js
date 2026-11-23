@@ -40,6 +40,8 @@ ordMastSchema.index(
 );
 // order-reports: a rep's orders by date; pending-orders by status; VB6 pulls.
 ordMastSchema.index({ comp_code: 1, user_code: 1, ord_date: -1, ord_no: -1 });
+// order-reports pages a rep's orders newest first (sort on createdAt).
+ordMastSchema.index({ comp_code: 1, user_code: 1, createdAt: -1 });
 ordMastSchema.index({ comp_code: 1, status_flag: 1, ord_no: 1 });
 ordMastSchema.index({ comp_code: 1, updatedAt: 1, _id: 1 });
 ordMastSchema.index({ comp_code: 1, _id: 1 });

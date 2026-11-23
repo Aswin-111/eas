@@ -108,6 +108,9 @@ itemMastMongoSchema.index(
   }
 );
 
+// /shopdetails lists a company's items ordered by name.
+itemMastMongoSchema.index({ comp_code: 1, item_name: 1, item_code: 1 });
+
 const ItemMast =
   mongoose.models.ItemMast ||
   mongoose.model("ItemMast", itemMastMongoSchema);
