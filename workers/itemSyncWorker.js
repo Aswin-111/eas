@@ -9,7 +9,8 @@ import { Worker } from "bullmq";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
 
-import connection from "../config/redis.js";
+import { getWorkerConnection } from "../config/redis.js";
+const connection = getWorkerConnection();
 import connectDB from "../config/db.js";
 import ItemMast from "../models/ItemMast.js";
 import { ITEM_SYNC_QUEUE, batchKey } from "../queues/itemSyncQueue.js";

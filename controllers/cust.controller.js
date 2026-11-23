@@ -1015,7 +1015,7 @@ getAllShopDetails: async (req, res) => {
       let pdfBuffer;
       let renderer;
       try {
-        ({ pdfBuffer, renderer } = await generateBillPdf(
+        ({ pdfBuffer, renderer } = await billRenderer(
           comp_code,
           ord_no,
           ordMast,
@@ -2328,6 +2328,12 @@ async function generatePdfBuffer(html, attempt = 1) {
 // on a broken browser, then try it again automatically.
 const CHROME_RETRY_AFTER_MS = 5 * 60 * 1000;
 let chromeDisabledUntil = 0;
+
+// Injectable renderer (dependency injection for tests / alternative renderers).
+let billRenderer = (...args) => generateBillPdf(...args);
+export function setBillRenderer(fn) {
+  billRenderer = fn || ((...args) => generateBillPdf(...args));
+}
 
 async function generateBillPdf(comp_code, ord_no, ordMast, trxItems) {
   if (Date.now() >= chromeDisabledUntil) {

@@ -1,19 +1,60 @@
 // queues/itemSyncQueue.js
 import { Queue } from "bullmq";
 import { randomUUID } from "crypto";
-import connection from "../config/redis.js";
+import { getProducerConnection } from "../config/redis.js";
 
 export const ITEM_SYNC_QUEUE = "item-sync-queue";
 
-export const itemSyncQueue = new Queue(ITEM_SYNC_QUEUE, {
-  connection,
+export class QueueUnavailableError extends Error {
+  constructor(message = "Item sync is temporarily unavailable. Please try again in a few minutes.") {
+    super(message);
+    this.name = "QueueUnavailableError";
+    this.status = 503;
+  }
+}
+
+const QUEUE_OPTIONS = {
   defaultJobOptions: {
     attempts: 3,
     backoff: { type: "exponential", delay: 2000 },
     removeOnComplete: { age: 3600, count: 1000 }, // keep 1hr / last 1000
     removeOnFail: { age: 86400 }, // keep failures for 1 day for debugging
   },
-});
+};
+
+let itemSyncQueue = null;
+function getQueue() {
+  if (!itemSyncQueue) {
+    itemSyncQueue = new Queue(ITEM_SYNC_QUEUE, { connection: getProducerConnection(), ...QUEUE_OPTIONS });
+    itemSyncQueue.on("error", (err) => console.error("item-sync queue error:", err.message));
+  }
+  return itemSyncQueue;
+}
+
+// Fails fast (QueueUnavailableError -> HTTP 503) when Redis is not reachable,
+// instead of hanging the request.
+async function ensureRedis(timeoutMs = 3000) {
+  const connection = getProducerConnection();
+  let timer;
+  try {
+    await Promise.race([
+      connection.status === "ready"
+        ? connection.ping()
+        : new Promise((resolve, reject) => {
+            connection.once("ready", resolve);
+            connection.once("error", reject);
+          }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("redis timeout")), timeoutMs);
+      }),
+    ]);
+  } catch {
+    throw new QueueUnavailableError();
+  } finally {
+    clearTimeout(timer);
+  }
+  return connection;
+}
 
 const CHUNK_SIZE = 400; // matches prior in-request bulkWrite chunk size
 const BATCH_TTL_SECONDS = 60 * 60 * 6; // 6 hours
@@ -37,6 +78,7 @@ export async function enqueueItemSyncBatch(normalizedItems, meta = {}) {
 
   const key = batchKey(batch_id);
 
+  const connection = await ensureRedis();
   await connection.hset(key, {
     batch_id,
     status: "queued",
@@ -55,7 +97,7 @@ export async function enqueueItemSyncBatch(normalizedItems, meta = {}) {
   await connection.expire(key, BATCH_TTL_SECONDS);
 
   // Enqueue all chunk jobs tagged with the batch id
-  await itemSyncQueue.addBulk(
+  await getQueue().addBulk(
     chunks.map((chunk, index) => ({
       name: "sync-item-chunk",
       data: {
@@ -75,6 +117,7 @@ export async function enqueueItemSyncBatch(normalizedItems, meta = {}) {
 
 export async function getBatchStatus(batch_id) {
   const key = batchKey(batch_id);
+  const connection = await ensureRedis();
   const data = await connection.hgetall(key);
 
   if (!data || Object.keys(data).length === 0) {
@@ -112,4 +155,4 @@ export async function getBatchStatus(batch_id) {
   };
 }
 
-export { batchKey, BATCH_TTL_SECONDS };
+export { batchKey, BATCH_TTL_SECONDS, CHUNK_SIZE, getQueue };
