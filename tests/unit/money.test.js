@@ -73,6 +73,10 @@ describe("normaliseLine validation", () => {
     const { line } = ok({ qty: "1.5", price: "20", tax: "12", discount: "0", cess: "1", item_free: "2" });
     expect(line).toEqual({ qty: 1.5, rate: 20, tax: 12, disc: 0, cess: 1, free: 2 });
   });
+  it("treats empty/null stored fallbacks as 0", () => {
+    const { line } = ok({ qty: 1, price: 10 }, { tax: "", disc: null, cess: undefined, free: "" });
+    expect(line).toMatchObject({ tax: 0, disc: 0, cess: 0, free: 0 });
+  });
   it("uses stored values for omitted fields (old app PUT)", () => {
     const { line } = ok({ qty: 1, price: 10 }, { tax: 5, disc: 2, free: 3, cess: 0 });
     expect(line).toMatchObject({ tax: 5, disc: 2, free: 3 });
