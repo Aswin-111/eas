@@ -301,7 +301,10 @@ describe("latency (p95 over 30 warm requests)", () => {
     const mast = await measure("GET /pull-ordermast limit=1000", async (i) => {
       const r = await request(app).get("/pull-ordermast").set(B()).query({ limit: 1000, ...(i >= 0 && i % 2 ? { updated_since: new Date(Date.UTC(2026, 1, 1)).toISOString() } : {}) });
       expect(r.status).toBe(200);
-      expect(r.body.count).toBe(1000);
+      // updated_since-only pages are extended to finish the tied-timestamp group
+      // at the boundary (VB6 pull fix: never skip an order), so >= limit.
+      if (i >= 0 && i % 2) expect(r.body.count).toBeGreaterThanOrEqual(1000);
+      else expect(r.body.count).toBe(1000);
     }, 1000);
     const trx = await measure("GET /pull-ordertrxfile limit=1000", async () => {
       const r = await request(app).get("/pull-ordertrxfile").set(B()).query({ limit: 1000 });
