@@ -1,41 +1,59 @@
 // middleware/loginLimiter.js — failed-login limiter for /login and
 // /billing-admin-sec (the only rate limit in the API).
 //
-// Counts FAILED attempts (HTTP 401 responses) per client IP + lowercased
-// user_name in a fixed window. Successful logins are never counted and clear
+// Counts FAILED attempts (HTTP 401 responses) per client IP + a SHA-256 hash
+// of the lowercased user_name (normalised exactly like the login controller,
+// so 1234 and "1234" share a key) in a fixed window. The raw name is never
+// stored. At most MAX_KEYS live keys are kept; when full, the oldest entries
+// are evicted, so memory stays bounded whatever the request sends. Successful logins are never counted and clear
 // the key. Limits are read from env at request time:
 //   LOGIN_FAIL_LIMIT       (default 30 failures)
 //   LOGIN_FAIL_WINDOW_MIN  (default 15 minutes)
 // In-memory store: fine for a single API process; per-process when scaled out.
+import { createHash } from "crypto";
 import { sendError } from "./respond.js";
+import { credential } from "../utils/credential.js";
 
 export const TOO_MANY_FAILED_LOGINS =
   "Too many failed login attempts. Please wait a few minutes and try again.";
 
-const MAX_KEYS = 50000;
+export const MAX_KEYS = 50000;
 
 function positiveNumber(raw, fallback) {
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-function keyFor(req) {
-  const name = typeof req.body?.user_name === "string" ? req.body.user_name.trim().toLowerCase() : "";
-  return `${req.ip || "?"}|${name}`;
+export function limiterKey(req) {
+  const raw = credential(req.body?.user_name);
+  const name = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  const hash = createHash("sha256").update(name).digest("hex").slice(0, 32);
+  return `${req.ip || "?"}|${hash}`;
 }
 
-export function createLoginLimiter({ now = Date.now } = {}) {
+export function createLoginLimiter({ now = Date.now, store = new Map(), maxKeys = MAX_KEYS } = {}) {
   let clock = now;
-  const store = new Map(); // key -> { count, resetAt }
+  // key -> { count, resetAt }. Map iteration order is insertion order, and a
+  // key is re-inserted whenever its window restarts, so the first entries are
+  // always the oldest.
+  const cap = Math.max(1, Math.floor(maxKeys));
 
-  function sweep(t) {
-    for (const [k, v] of store) if (v.resetAt <= t) store.delete(k);
+  function makeRoom(t) {
+    for (const [k, v] of store) {
+      if (store.size < cap) return;
+      if (v.resetAt <= t) store.delete(k);
+      else break;
+    }
+    for (const k of store.keys()) {
+      if (store.size < cap) return;
+      store.delete(k); // still full of live keys: evict the oldest
+    }
   }
 
   function middleware(req, res, next) {
     const limit = positiveNumber(process.env.LOGIN_FAIL_LIMIT, 30);
     const windowMs = positiveNumber(process.env.LOGIN_FAIL_WINDOW_MIN, 15) * 60 * 1000;
-    const key = keyFor(req);
+    const key = limiterKey(req);
     const t = clock();
 
     const entry = store.get(key);
@@ -61,7 +79,8 @@ export function createLoginLimiter({ now = Date.now } = {}) {
       if (res.statusCode === 401) {
         const cur = store.get(key);
         if (!cur || cur.resetAt <= tf) {
-          if (store.size >= MAX_KEYS) sweep(tf);
+          store.delete(key);
+          if (store.size >= cap) makeRoom(tf);
           store.set(key, { count: 1, resetAt: tf + windowMs });
         } else {
           cur.count += 1;

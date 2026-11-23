@@ -33,16 +33,20 @@ function getQueue() {
 
 // Fails fast (QueueUnavailableError -> HTTP 503) when Redis is not reachable,
 // instead of hanging the request.
-async function ensureRedis(timeoutMs = 3000) {
+export async function ensureRedis(timeoutMs = 3000) {
   const connection = getProducerConnection();
   let timer;
+  let onReady;
+  let onError;
   try {
     await Promise.race([
       connection.status === "ready"
         ? connection.ping()
         : new Promise((resolve, reject) => {
-            connection.once("ready", resolve);
-            connection.once("error", reject);
+            onReady = resolve;
+            onError = reject;
+            connection.once("ready", onReady);
+            connection.once("error", onError);
           }),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("redis timeout")), timeoutMs);
@@ -52,6 +56,9 @@ async function ensureRedis(timeoutMs = 3000) {
     throw new QueueUnavailableError();
   } finally {
     clearTimeout(timer);
+    // Always detach, so polling while Redis is down cannot pile up listeners.
+    if (onReady) connection.off("ready", onReady);
+    if (onError) connection.off("error", onError);
   }
   return connection;
 }

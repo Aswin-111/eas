@@ -203,12 +203,13 @@ describe("non-unique user_name across companies", () => {
     expect(res.body.message).toBe("mac_address is required");
   });
 
-  it("/billing-admin-sec: two companies match the password → 409", async () => {
+  it("/billing-admin-sec: two companies match the password → first match, like main (no 409)", async () => {
     await seedTenant("C001", { user_name: "sam" });
     await seedCompany("C002");
     await seedUser({ comp_code: "C002", user_id: "U9", user_name: "sam" });
     const res = await api().post("/billing-admin-sec").send({ user_name: "sam", user_password: TEST_PASSWORD });
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(200);
+    expect(res.body.user.comp_code).toBe("C001");
   });
 
   it("/billing-admin-sec: only one row matches the password → that company", async () => {

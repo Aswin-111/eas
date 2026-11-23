@@ -27,14 +27,24 @@ function clean(value) {
   return String(value).replace(/[^\x21-\x7e]/g, "?").slice(0, 64) || "-";
 }
 
-function pushComp(out, value) {
+// Pushed for any value that is not a scalar comp_code (operator objects,
+// arrays nested too deep). It never equals a real comp_code, so it always
+// counts as a mismatch. Request objects are never stringified.
+export const NON_SCALAR_COMP = "[object]";
+const MAX_COMP_DEPTH = 4;
+
+function pushComp(out, value, depth = 0) {
   if (value === undefined || value === null || value === "") return;
   if (Array.isArray(value)) {
-    value.forEach((v) => pushComp(out, v));
+    if (depth >= MAX_COMP_DEPTH) {
+      out.push(NON_SCALAR_COMP);
+      return;
+    }
+    for (const v of value) pushComp(out, v, depth + 1);
     return;
   }
   if (typeof value === "object") {
-    out.push(JSON.stringify(value)); // an operator object never equals a comp_code
+    out.push(NON_SCALAR_COMP);
     return;
   }
   out.push(String(value).trim());
@@ -92,7 +102,12 @@ export function compAccessAllowed(req, allowedComps) {
 export function billingGuard(expectedSrc) {
   return function billingGuardMiddleware(req, res, next) {
     const tokenComp = String(req.comp_code ?? "").trim();
-    const requested = collectRequestedComps(req);
+    let requested;
+    try {
+      requested = collectRequestedComps(req);
+    } catch {
+      requested = [NON_SCALAR_COMP]; // never a 500 from a crafted body
+    }
 
     const srcProblem = req.tokenSrc !== expectedSrc;
     const missingSrc = req.tokenSrc === undefined || req.tokenSrc === null;

@@ -9,6 +9,10 @@ const BIG_BODY_PATHS = new Set(["/sync-itemmast", "/sync-custmast", "/sync-userm
 const bigJson = express.json({ limit: "40mb" });
 const smallJson = express.json({ limit: "2mb" });
 
+export function normalisePath(path) {
+  return String(path || "").toLowerCase().replace(/\/+$/, "");
+}
+
 export function sendError(res, status, message, extra = {}) {
   return res.status(status).json({ msg: message, message, ...extra });
 }
@@ -26,8 +30,9 @@ export function createApp() {
     })
   );
 
+  // Express routing ignores case and trailing slashes, so the lookup must too.
   app.use((req, res, next) =>
-    (BIG_BODY_PATHS.has(req.path) ? bigJson : smallJson)(req, res, next)
+    (BIG_BODY_PATHS.has(normalisePath(req.path)) ? bigJson : smallJson)(req, res, next)
   );
 
   app.use("/", indexRoutes);

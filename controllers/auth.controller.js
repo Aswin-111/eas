@@ -11,25 +11,16 @@ import Admin from "../models/Admin.js";
 import WhitelistedDevice from "../models/WhitelistedDevice.js";
 import { signToken } from "../middleware/token.js";
 import { sendError, sendServerError } from "../middleware/respond.js";
+import { credential, MAX_CREDENTIAL_LENGTH } from "../utils/credential.js";
 
 const INVALID_CREDENTIALS = "Invalid credentials";
 const AMBIGUOUS_LOGIN =
   "This username exists in more than one company. Please contact your admin to fix the user setup.";
 
-// Compared against when no account matches, so "unknown user" and
-// "wrong password" take similar time (no username enumeration by timing).
+// Compared against when no account matches, so "unknown user", "admin name
+// with a wrong password" and "wrong password" all run the same number of
+// bcrypt compares (no username enumeration by timing).
 const DUMMY_HASH = bcrypt.hashSync("ezbiz-no-such-user", 10);
-
-/**
- * Credentials must be scalars. Objects/arrays (e.g. {"$ne":null}) are rejected
- * so they can never reach a Mongo query. Returns null when invalid.
- */
-function credential(value) {
-  if (value === undefined || value === null) return "";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return null;
-}
 
 function readCredentials(req, res) {
   const user_name = credential(req.body?.user_name);
@@ -42,7 +33,17 @@ function readCredentials(req, res) {
     sendError(res, 400, "user_name and user_password are required");
     return null;
   }
-  return { user_name, user_password };
+  if (user_name.length > MAX_CREDENTIAL_LENGTH || user_password.length > MAX_CREDENTIAL_LENGTH) {
+    sendError(res, 400, `user_name and user_password must be at most ${MAX_CREDENTIAL_LENGTH} characters`);
+    return null;
+  }
+  // Optional: lets a client pick the company when user_name exists in several.
+  const comp_code = credential(req.body?.comp_code);
+  if (comp_code === null || comp_code.length > MAX_CREDENTIAL_LENGTH) {
+    sendError(res, 400, "comp_code must be text");
+    return null;
+  }
+  return { user_name, user_password, comp_code: comp_code.trim() };
 }
 
 async function passwordMatches(plain, hash) {
@@ -54,9 +55,14 @@ async function passwordMatches(plain, hash) {
   }
 }
 
-/** All UserMast rows with this user_name whose password matches. */
-async function matchingUsers(user_name, user_password) {
-  const candidates = await UserMast.find({ user_name }).lean();
+/**
+ * All UserMast rows with this user_name (and comp_code, when given) whose
+ * password matches, in natural (insertion) order — no sort, like main's
+ * findOne({ user_name }).
+ */
+async function matchingUsers(user_name, user_password, comp_code) {
+  const filter = comp_code ? { user_name, comp_code } : { user_name };
+  const candidates = await UserMast.find(filter).lean();
   if (candidates.length === 0) {
     await passwordMatches(user_password, DUMMY_HASH);
     return [];
@@ -80,13 +86,17 @@ function userPayload(user) {
 export const login = async (req, res) => {
   const creds = readCredentials(req, res);
   if (!creds) return;
-  const { user_name, user_password } = creds;
+  const { user_name, user_password, comp_code } = creds;
 
   try {
     // 1. Admin first (admins are not device-restricted). A failed admin
     //    password falls through to the user check (same name may be a rep).
+    //    Exactly one admin-side compare always runs (DUMMY_HASH when there is
+    //    no admin), so admin names cannot be told apart by timing.
     const admin = await Admin.findOne({ username: user_name });
-    if (admin && (await passwordMatches(user_password, admin.password))) {
+    const adminHash = typeof admin?.password === "string" && admin.password ? admin.password : DUMMY_HASH;
+    const adminOk = await passwordMatches(user_password, adminHash);
+    if (admin && adminHash !== DUMMY_HASH && adminOk) {
       const user = {
         role: "admin",
         admin_id: admin._id,
@@ -97,7 +107,7 @@ export const login = async (req, res) => {
 
     // 2. Sales user. user_name is not unique across companies, so check the
     //    password against every matching row.
-    const matches = await matchingUsers(user_name, user_password);
+    const matches = await matchingUsers(user_name, user_password, comp_code);
     if (matches.length === 0) {
       return sendError(res, 401, INVALID_CREDENTIALS);
     }
@@ -140,15 +150,18 @@ export const login = async (req, res) => {
 export const billingAdminLogin = async (req, res) => {
   const creds = readCredentials(req, res);
   if (!creds) return;
-  const { user_name, user_password } = creds;
+  const { user_name, user_password, comp_code } = creds;
 
   try {
-    const matches = await matchingUsers(user_name, user_password);
+    const matches = await matchingUsers(user_name, user_password, comp_code);
     if (matches.length === 0) {
       return sendError(res, 401, INVALID_CREDENTIALS);
     }
+    // Same as main (findOne({ user_name })): several matching rows resolve to
+    // the first one in natural order. The VB6 program has no way to choose.
     if (matches.length > 1) {
-      return sendError(res, 409, AMBIGUOUS_LOGIN);
+      const chosen = String(matches[0].comp_code).replace(/[^!-~]/g, "?").slice(0, 64);
+      console.warn(`[login] ambiguous user_name resolved to first match comp_code=${chosen}`);
     }
 
     const user = userPayload(matches[0]);

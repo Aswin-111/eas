@@ -53,7 +53,7 @@ describe("billingGuard helpers", () => {
     expect(collectRequestedComps({ query: {}, body: [{ comp_code: "A" }, { comp_code: " A " }, { comp_code: "B" }, null] }))
       .toEqual(["A", "B"]);
     expect(collectRequestedComps({ query: { comp_code: ["A", "B"] }, body: undefined })).toEqual(["A", "B"]);
-    expect(collectRequestedComps({ query: {}, body: { comp_code: { $ne: null } } })).toEqual(['{"$ne":null}']);
+    expect(collectRequestedComps({ query: {}, body: { comp_code: { $ne: null } } })).toEqual(["[object]"]); // never stringified
     expect(collectRequestedComps({ query: {}, body: {} })).toEqual([]);
   });
 
