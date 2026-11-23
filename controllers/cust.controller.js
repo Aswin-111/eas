@@ -309,193 +309,6 @@ getAllShopDetails: async (req, res) => {
 
 
 
-  addCustDetails: async (req, res) => {
-    try {
-      const customers = req.body.customers; // Expecting an array of customers
-      if (!Array.isArray(customers) || customers.length === 0) {
-        return res
-          .status(400)
-          .json({ message: "Invalid input, expecting an array of customers." });
-      }
-
-      const createdCustomers = await CustMast.insertMany(customers);
-      res.status(201).json({
-        message: "Customers created successfully",
-        data: createdCustomers,
-      });
-    } catch (error) {
-      res
-        .status(500)
-        .json({ msg: "Error creating customers", message: "Error creating customers", ...devError(error) });
-    }
-  },
-
-  addItemDetails: async (req, res) => {
-    try {
-      const items = req.body.items;
-      if (!Array.isArray(items) || items.length === 0) {
-        return res
-          .status(400)
-          .json({ message: "Invalid input, expecting an array of items." });
-      }
-      const createdItems = await ItemMast.insertMany(items);
-      res
-        .status(201)
-        .json({ message: "Items created successfully", data: createdItems });
-    } catch (error) {
-      res
-        .status(500)
-        .json({ msg: "Error creating items", message: "Error creating items", ...devError(error) });
-    }
-  },
-  addCompanies: async (req, res) => {
-    try {
-      if (!Array.isArray(req.body)) {
-        return res.status(400).json({
-          message: "Request body must be an array of company objects.",
-        });
-      }
-
-      const companies = req.body;
-
-      // Validate each company object against the schema
-      for (const company of companies) {
-        const {
-          comp_code,
-          comp_name,
-          comp_address_one,
-          comp_address_two,
-          comp_phone,
-          comp_email,
-          comp_gst_num,
-          price_inc,
-          gst_type,
-          prefix,
-          suffix,
-          inv_msgs,
-          fin_year,
-        } = company;
-
-        if (
-          !comp_code ||
-          !comp_name ||
-          !comp_address_one ||
-          !comp_address_two ||
-          !comp_phone ||
-          !comp_email ||
-          !comp_gst_num ||
-          price_inc === undefined ||
-          !gst_type ||
-          !prefix ||
-          !suffix ||
-          !inv_msgs ||
-          !fin_year
-        ) {
-          return res.status(400).json({
-            message:
-              "One or more required fields are missing in a company object.",
-          });
-        }
-
-        // Additional validation if needed (e.g., email format, phone number format)
-      }
-
-      // Bulk insert the companies
-      const insertedCompanies = await CompMast.insertMany(companies);
-
-      res.status(201).json({
-        message: "Companies created successfully",
-        data: insertedCompanies,
-      });
-    } catch (error) {
-      console.error("Error creating companies:", error);
-      if (error instanceof mongoose.Error.ValidationError) {
-        // Handle Mongoose validation errors
-        const validationErrors = {};
-        for (const field in error.errors) {
-          validationErrors[field] = error.errors[field].message;
-        }
-        return res
-          .status(400)
-          .json({ message: "Validation error", errors: validationErrors });
-      }
-      res
-        .status(500)
-        .json({ msg: "Internal server error", message: "Internal server error", ...devError(error) });
-    }
-  },
-
-  addUsers: async (req, res) => {
-    try {
-      if (!Array.isArray(req.body)) {
-        return res
-          .status(400)
-          .json({ message: "Request body must be an array of user objects." });
-      }
-
-      const users = req.body;
-
-      // Validate each user object
-      for (const user of users) {
-        const { comp_code, user_id, user_name, user_password } = user;
-
-        if (!comp_code || !user_id || !user_name) {
-          return res.status(400).json({
-            message: "One or more required fields are missing in a user object.",
-          });
-        }
-
-        // enforce password presence for new users
-        if (!user_password || String(user_password).trim().length < 4) {
-          return res.status(400).json({
-            message: `Password is required (min 4 chars) for user_id: ${user_id}`,
-          });
-        }
-      }
-
-      // Hash passwords
-      const SALT_ROUNDS = 10;
-
-      const usersToInsert = await Promise.all(
-        users.map(async (u) => {
-          const hashed = await bcrypt.hash(String(u.user_password), SALT_ROUNDS);
-          return {
-            ...u,
-            user_password: hashed,
-          };
-        })
-      );
-
-      const insertedUsers = await UserMast.insertMany(usersToInsert);
-
-      return res.status(201).json({
-        message: "Users created successfully",
-        data: insertedUsers,
-      });
-    } catch (error) {
-      console.error("Error creating users:", error);
-
-      if (error instanceof mongoose.Error.ValidationError) {
-        const validationErrors = {};
-        for (const field in error.errors) {
-          validationErrors[field] = error.errors[field].message;
-        }
-        return res
-          .status(400)
-          .json({ message: "Validation error", errors: validationErrors });
-      }
-
-      if (error.code === 11000) {
-        return res
-          .status(400)
-          .json({ message: "Duplicate comp_code and user_id combination." });
-      }
-
-      return res
-        .status(500)
-        .json({ msg: "Internal server error", message: "Internal server error", ...devError(error) });
-    }
-  },
   createCustomer: async (req, res) => {
     try {
       const {
@@ -1054,64 +867,6 @@ getAllShopDetails: async (req, res) => {
       return sendServerError(res, error, "deleteItemMast");
     }
   },
-  deleteUserMast: async (req, res) => {
-    try {
-      const compCode = req.body.comp_code; // Get comp_code from request body
-
-      if (!compCode) {
-        return res
-          .status(400)
-          .json({ message: "comp_code is required in the request body." });
-      }
-
-      const result = await UserMast.deleteMany({ comp_code: compCode });
-
-      if (result.deletedCount > 0) {
-        res.status(200).json({
-          message: `Successfully deleted ${result.deletedCount} user mast records with comp_code: ${compCode}.`,
-          deletedCount: result.deletedCount,
-        });
-      } else {
-        res.status(404).json({
-          message: `usermast records not found with comp_code: ${compCode}.`,
-        });
-      }
-    } catch (error) {
-      console.error("Error deleting user records:", error);
-      res
-        .status(500)
-        .json({ msg: "Internal server error", message: "Internal server error", ...devError(error) });
-    }
-  },
-  deleteCustMast: async (req, res) => {
-    try {
-      const compCode = req.body.comp_code; // Get comp_code from request body
-
-      if (!compCode) {
-        return res
-          .status(400)
-          .json({ message: "comp_code is required in the request body." });
-      }
-
-      const result = await CustMast.deleteMany({ comp_code: compCode });
-
-      if (result.deletedCount > 0) {
-        res.status(200).json({
-          message: `Successfully deleted ${result.deletedCount} custmast records with comp_code: ${compCode}.`,
-          deletedCount: result.deletedCount,
-        });
-      } else {
-        res.status(404).json({
-          message: `custmast records found with comp_code: ${compCode}.`,
-        });
-      }
-    } catch (error) {
-      console.error("Error deleting custmast records:", error);
-      res
-        .status(500)
-        .json({ msg: "Internal server error", message: "Internal server error", ...devError(error) });
-    }
-  },
 
 // Replace the existing `syncItemMast: async (req, res) => { ... }` method
 // inside the custController object with this version.
@@ -1468,6 +1223,18 @@ getAllShopDetails: async (req, res) => {
         .limit(limitNum)
         .lean();
 
+      // updated_since alone (legacy client, no last_id): never end a full page
+      // inside a group of rows sharing one updatedAt, or the next
+      // `updatedAt > next_updated_since` request would skip the rest of that
+      // group. The page may exceed `limit` by the size of that tie group.
+      if (updated_since && !last_id && docs.length === limitNum) {
+        const tail = docs[docs.length - 1];
+        const rest = await OrdMast.find({ comp_code, updatedAt: tail.updatedAt, _id: { $gt: tail._id } })
+          .sort({ _id: 1 })
+          .lean();
+        docs.push(...rest);
+      }
+
       if (!docs.length) {
         return res.status(200).json({
           data: [],
@@ -1560,6 +1327,15 @@ getAllShopDetails: async (req, res) => {
         .sort(updated_since ? { updatedAt: 1, _id: 1 } : { _id: 1 })
         .limit(limitNum)
         .lean();
+
+      // updated_since alone: never split an updatedAt tie group (see pullOrderMast).
+      if (updated_since && !last_id && docs.length === limitNum) {
+        const tail = docs[docs.length - 1];
+        const rest = await OrdTrxfile.find({ comp_code, updatedAt: tail.updatedAt, _id: { $gt: tail._id } })
+          .sort({ _id: 1 })
+          .lean();
+        docs.push(...rest);
+      }
 
       if (!docs.length) {
         return res.status(200).json({
@@ -1906,7 +1682,7 @@ async function getCompany(comp_code) {
   return (await CompMast.findOne({ comp_code }).lean().catch(() => null)) || {};
 }
 
-async function generateHTMLBill(comp_code, ord_no, ordMast, trxItems) {
+export async function generateHTMLBill(comp_code, ord_no, ordMast, trxItems) {
   const total = Number(ordMast.trx_total || 0);
   const net = Number(ordMast.trx_netamount || total);
 
@@ -2127,7 +1903,7 @@ export function setBillRenderer(fn) {
   billRenderer = fn || ((...args) => generateBillPdf(...args));
 }
 
-async function generateBillPdf(comp_code, ord_no, ordMast, trxItems) {
+export async function generateBillPdf(comp_code, ord_no, ordMast, trxItems) {
   if (Date.now() >= chromeDisabledUntil) {
     try {
       const html = await generateHTMLBill(comp_code, ord_no, ordMast, trxItems);
@@ -2150,12 +1926,13 @@ async function generateBillPdf(comp_code, ord_no, ordMast, trxItems) {
 // ---- PDFKit fallback: same bill layout, drawn without a browser ----
 // Note: PDFKit's built-in Helvetica only covers English text, and only
 // PNG/JPG logos can be drawn (SVG/WEBP logos are skipped here).
-async function generatePdfKitBill(comp_code, ord_no, ordMast, trxItems) {
+// `compress` (default true, as in production) can be turned off to get readable PDF text.
+export async function generatePdfKitBill(comp_code, ord_no, ordMast, trxItems, { compress = true } = {}) {
   const company = await getCompany(comp_code);
   const logo = await getLogo(comp_code);
 
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A5", margin: 23 }); // ~8mm
+    const doc = new PDFDocument({ size: "A5", margin: 23, compress }); // ~8mm
     const chunks = [];
     doc.on("data", (c) => chunks.push(c));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
