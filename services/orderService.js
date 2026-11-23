@@ -111,7 +111,7 @@ async function loadCompleteOrder(comp_code, ord_no, { waitMs = 5000 } = {}) {
 
 async function existingByClientId(comp_code, client_order_id) {
   if (!client_order_id) return null;
-  const found = await OrdMast.findOne({ comp_code, client_order_id }).select("ord_no").lean();
+  const found = await OrdMast.findOne({ comp_code, client_order_id: { $eq: client_order_id, $type: "string" } }).select("ord_no").lean();
   if (!found) return null;
   return loadCompleteOrder(comp_code, found.ord_no);
 }
@@ -222,6 +222,20 @@ export async function updateOrder({ comp_code, user_code, ord_no, body }) {
   const { customer, items, ord_date, ord_time } = body || {};
   if (!Array.isArray(items) || items.length === 0) throw new HttpError(400, "At least one item is required");
 
+  // Lock first, then read the current lines/header under the lock, so a PUT
+  // that waited behind another never restores a stale version.
+  const lockId = await acquireEditLock(existing);
+  try {
+    return await updateLocked({ comp_code, ord_no, user_code, lockId, items, customer, ord_date, ord_time });
+  } finally {
+    await releaseEditLock(existing._id, lockId);
+  }
+}
+
+async function updateLocked({ comp_code, ord_no, user_code, lockId, items, customer, ord_date, ord_time }) {
+  const existing = await OrdMast.findOne({ comp_code, ord_no, user_code }).lean();
+  if (!existing) throw new HttpError(404, "Order not found");
+  if (existing.status_flag === "Y") throw new HttpError(409, BILLED_MESSAGE);
   const oldLines = await OrdTrxfile.find({ comp_code, ord_no }).sort({ line_no: 1 }).lean();
 
   // Old app versions omit newer fields (e.g. free): keep the stored value
@@ -245,13 +259,12 @@ export async function updateOrder({ comp_code, user_code, ord_no, body }) {
   const ctx = { comp_code, ord_no, ord_date: newDate, status_flag: existing.status_flag };
   const lineDocs = validated.map((v, i) => buildLineDoc(ctx, v.raw, order.lines[i], i, storedFor[i] || {}));
 
-  const lockId = await acquireEditLock(existing);
   const restoreOld = async () => {
     await OrdTrxfile.deleteMany({ comp_code, ord_no });
     if (oldLines.length) await OrdTrxfile.insertMany(oldLines);
   };
 
-  try {
+  {
     try {
       await OrdTrxfile.deleteMany({ comp_code, ord_no });
       await OrdTrxfile.insertMany(lineDocs);
@@ -263,8 +276,9 @@ export async function updateOrder({ comp_code, user_code, ord_no, body }) {
 
     const cust = customer && typeof customer === "object" ? customer : {};
     const keep = (v, fb) => (v === undefined || v === null ? fb : str(v));
+    let updated;
     try {
-      await OrdMast.updateOne(
+      updated = await OrdMast.updateOne(
         { _id: existing._id, edit_lock: lockId },
         {
           $set: {
@@ -288,8 +302,11 @@ export async function updateOrder({ comp_code, user_code, ord_no, body }) {
       await restoreOld().catch(() => {});
       throw new HttpError(500, "The order could not be updated. Your previous version is unchanged. Please try again.");
     }
-  } finally {
-    await releaseEditLock(existing._id, lockId);
+    if (updated.matchedCount !== 1) {
+      // Lock expired and someone else took over: put our lines back.
+      await restoreOld().catch(() => {});
+      throw new HttpError(409, "This order was changed on another device. Please reopen it and try again.");
+    }
   }
 
   return {
