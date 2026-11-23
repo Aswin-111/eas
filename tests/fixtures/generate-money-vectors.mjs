@@ -35,6 +35,13 @@ const cases = [
   ["many lines", Array.from({ length: 40 }, (_, i) => L(Number((1 + i * 3.17).toFixed(2)), [0,5,12,18,28][i % 5], [0,2.5,5,10][i % 4], 1 + (i % 7)))],
   ["empty-ish single line qty 1", [L(10,5,0,1)]],
   ["tax 5 disc 10 qty 12", [L(42.86,5,10,12)]],
+  // Owner-approved re-open fix: re-opening a cart item keeps the saved rate.
+  ["re-open: 118 incl 18% x1 stays 118.00", [L(100,18,0,1)]],
+  ["re-open: 105 incl 5% x3 stays 315.00", [L(100,5,0,3)]],
+  ["re-open: 56 incl 12% x10 stays 560.00", [L(50,12,0,10)]],
+  ["re-open: 84.75 rate (100 incl 18%) x3", [L(84.75,18,0,3)]],
+  // Old app free-only line: qty 0, free 5 -> zero-amount line
+  ["free-only line qty 0", [L(50,5,0,0,0,5), L(100,18,0,2)]],
 ];
 const vectors = cases.map(([name, lines]) => {
   const line_totals_paise = lines.map(cart);

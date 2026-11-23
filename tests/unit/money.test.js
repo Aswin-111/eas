@@ -5,7 +5,7 @@ import fc from "fast-check";
 import { computeLine, computeOrder, normaliseLine, toPaise, fromPaise, LIMITS } from "../../utils/money.js";
 
 // Same constant as ezbiz/test/money_test.dart. A drifted copy fails both suites.
-const VECTORS_SHA256 = "aa0ce016b102f0d86b60963a2efcf9f7ffc214c429f799d09b9eaf2fece69e06";
+const VECTORS_SHA256 = "e66a4c2f06925e9a237ff8b23875c1963faa901784adc673b5306d244fed5dd2";
 const raw = fs.readFileSync(new URL("../fixtures/money-vectors.json", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const { vectors } = JSON.parse(raw);
 

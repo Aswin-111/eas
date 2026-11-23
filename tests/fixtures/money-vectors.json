@@ -1066,6 +1066,125 @@
         "tax_paise": 2314,
         "disc_paise": 5143
       }
+    },
+    {
+      "name": "re-open: 118 incl 18% x1 stays 118.00",
+      "lines": [
+        {
+          "qty": 1,
+          "rate": 100,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          11800
+        ],
+        "total_paise": 11800,
+        "taxable_paise": 10000,
+        "tax_paise": 1800,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "re-open: 105 incl 5% x3 stays 315.00",
+      "lines": [
+        {
+          "qty": 3,
+          "rate": 100,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          31500
+        ],
+        "total_paise": 31500,
+        "taxable_paise": 30000,
+        "tax_paise": 1500,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "re-open: 56 incl 12% x10 stays 560.00",
+      "lines": [
+        {
+          "qty": 10,
+          "rate": 50,
+          "tax": 12,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          56000
+        ],
+        "total_paise": 56000,
+        "taxable_paise": 50000,
+        "tax_paise": 6000,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "re-open: 84.75 rate (100 incl 18%) x3",
+      "lines": [
+        {
+          "qty": 3,
+          "rate": 84.75,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          30001
+        ],
+        "total_paise": 30001,
+        "taxable_paise": 25425,
+        "tax_paise": 4576,
+        "disc_paise": 0
+      }
+    },
+    {
+      "name": "free-only line qty 0",
+      "lines": [
+        {
+          "qty": 0,
+          "rate": 50,
+          "tax": 5,
+          "disc": 0,
+          "cess": 0,
+          "free": 5
+        },
+        {
+          "qty": 2,
+          "rate": 100,
+          "tax": 18,
+          "disc": 0,
+          "cess": 0,
+          "free": 0
+        }
+      ],
+      "expected": {
+        "line_totals_paise": [
+          0,
+          23600
+        ],
+        "total_paise": 23600,
+        "taxable_paise": 20000,
+        "tax_paise": 3600,
+        "disc_paise": 0
+      }
     }
   ]
 }
