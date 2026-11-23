@@ -82,8 +82,9 @@ describe("normaliseLine validation", () => {
     expect(line).toMatchObject({ tax: 5, disc: 2, free: 3 });
   });
   it.each([
-    [{ qty: 0, price: 1 }, /quantity must be greater than 0/],
-    [{ qty: -1, price: 1 }, /quantity must be greater than 0/],
+    // qty 0 is accepted (old-app free-only lines, review finding RM1)
+    [{ qty: -1, price: 1 }, /quantity cannot be negative/],
+    [{ qty: 1e7, price: 1e9 }, /line amount is too large/],
     [{ qty: LIMITS.MAX_QTY + 1, price: 1 }, /quantity is too large/],
     [{ qty: 1, price: -0.01 }, /rate cannot be negative/],
     [{ qty: 1, price: LIMITS.MAX_RATE + 1 }, /rate is too large/],
@@ -103,6 +104,7 @@ describe("normaliseLine validation", () => {
   });
   it.each([
     [{ qty: 0.001, price: 0 }],
+    [{ qty: 0, price: 50, free: 5 }],
     [{ qty: LIMITS.MAX_QTY, price: LIMITS.MAX_RATE / 1e6 }],
     [{ qty: 1, price: 1, discount: 0 }],
     [{ qty: 1, price: 1, discount: 100 }],

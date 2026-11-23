@@ -153,7 +153,7 @@ export async function createOrder({ comp_code, user_id, user_name, body }) {
         act_address: str(cust.address),
         act_area: str(cust.area),
         act_type: str(cust.type),
-        trx_disc: fromPaise(order.disc_paise),
+        // trx_disc is not set on create (same as main; VB6 reads this header).
         trx_total: order.trx_total,
         trx_netamount: order.trx_total,
         user_code: user_id,
@@ -259,9 +259,14 @@ async function updateLocked({ comp_code, ord_no, user_code, lockId, items, custo
   const ctx = { comp_code, ord_no, ord_date: newDate, status_flag: existing.status_flag };
   const lineDocs = validated.map((v, i) => buildLineDoc(ctx, v.raw, order.lines[i], i, storedFor[i] || {}));
 
+  // Only touch the lines while the edit lock is still ours: if it expired and
+  // another device took over, its lines must never be overwritten.
   const restoreOld = async () => {
+    const stillOurs = await OrdMast.exists({ _id: existing._id, edit_lock: lockId });
+    if (!stillOurs) return false;
     await OrdTrxfile.deleteMany({ comp_code, ord_no });
     if (oldLines.length) await OrdTrxfile.insertMany(oldLines);
+    return true;
   };
 
   {
@@ -279,7 +284,7 @@ async function updateLocked({ comp_code, ord_no, user_code, lockId, items, custo
     let updated;
     try {
       updated = await OrdMast.updateOne(
-        { _id: existing._id, edit_lock: lockId },
+        { _id: existing._id, edit_lock: lockId, status_flag: { $ne: "Y" } },
         {
           $set: {
             ord_date: newDate,
@@ -303,8 +308,10 @@ async function updateLocked({ comp_code, ord_no, user_code, lockId, items, custo
       throw new HttpError(500, "The order could not be updated. Your previous version is unchanged. Please try again.");
     }
     if (updated.matchedCount !== 1) {
-      // Lock expired and someone else took over: put our lines back.
-      await restoreOld().catch(() => {});
+      // Either billed meanwhile (lock still ours → put the old lines back) or
+      // our lock expired and another device took over (leave its lines alone).
+      const restored = await restoreOld().catch(() => false);
+      if (restored) throw new HttpError(409, BILLED_MESSAGE);
       throw new HttpError(409, "This order was changed on another device. Please reopen it and try again.");
     }
   }

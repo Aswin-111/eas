@@ -23,6 +23,7 @@
 export const LIMITS = Object.freeze({
   MAX_RATE: 1e9,
   MAX_QTY: 1e7,
+  MAX_LINE_AMOUNT: 1e11, // ₹100 billion per line
 });
 
 /** Round a double to paise the way the app does (toFixed(2)) -> integer paise. */
@@ -131,7 +132,9 @@ export function normaliseLine(raw, index, fallback = {}) {
     out[name] = n;
   }
 
-  if (!(out.qty > 0)) return { error: `${label}: quantity must be greater than 0` };
+  // qty 0 is allowed: the old app sends free-only lines (qty 0, free N) and
+  // main saved them as zero-amount lines (backward compatibility).
+  if (out.qty < 0) return { error: `${label}: quantity cannot be negative` };
   if (out.qty > LIMITS.MAX_QTY) return { error: `${label}: quantity is too large` };
   if (out.rate < 0) return { error: `${label}: rate cannot be negative` };
   if (out.rate > LIMITS.MAX_RATE) return { error: `${label}: rate is too large` };
@@ -139,6 +142,10 @@ export function normaliseLine(raw, index, fallback = {}) {
   if (out.tax < 0 || out.tax > 100) return { error: `${label}: tax must be between 0 and 100%` };
   if (out.cess < 0) return { error: `${label}: cess cannot be negative` };
   if (out.free < 0) return { error: `${label}: free quantity cannot be negative` };
+  // Keep every amount far below the exact-integer range used for paise.
+  if (out.rate * out.qty * (1 + out.tax / 100) >= LIMITS.MAX_LINE_AMOUNT) {
+    return { error: `${label}: line amount is too large` };
+  }
 
   return { line: out };
 }
