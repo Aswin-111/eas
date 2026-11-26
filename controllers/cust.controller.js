@@ -156,6 +156,20 @@ function ownCompCodeForDelete(req, res) {
   }
   return bodyCompCode;
 }
+// Billing responses keep main's (f7c64e5) shape unless the billing program
+// opts in with ?extended=1. Fields this branch added never reach the current
+// VB6 build by default; edit-lock internals never reach it at all.
+const ORDMAST_INTERNAL = ["edit_lock", "edit_lock_until"];
+const ORDMAST_NEW = ["client_order_id", "line_count", "user_name"]; // user_name: main never stored it on app orders
+const ORDTRX_NEW = ["item_free", "item_offer", "item_netrate", "item_uom", "hsn_code"];
+const isExtended = (req) => ["1", "true"].includes(String(req.query?.extended ?? "").trim().toLowerCase());
+const excludeProjection = (fields) => Object.fromEntries(fields.map((f) => [f, 0]));
+const ordMastProjection = (extended) =>
+  excludeProjection(extended ? ORDMAST_INTERNAL : [...ORDMAST_INTERNAL, ...ORDMAST_NEW]);
+const ordTrxProjection = (extended) => (extended ? {} : excludeProjection(ORDTRX_NEW));
+
+const STATUS_LABELS = { Y: "BILLED", C: "CANCELLED" };
+
 const custController = {
   getAllUsers: async (req, res) => {
     try {
@@ -384,7 +398,7 @@ getAllShopDetails: async (req, res) => {
         statuses = statusRaw
           .split(",")
           .map((s) => s.trim().toUpperCase())
-          .filter((s) => s === "N" || s === "Y");
+          .filter((s) => s === "N" || s === "Y" || s === "C");
       } else {
         if (pendingFlag) statuses.push("N");
         if (billedFlag) statuses.push("Y");
@@ -522,8 +536,11 @@ getAllShopDetails: async (req, res) => {
 
       const total = await OrdMast.countDocuments(matchQuery);
 
+      // Cancelled orders are listed but never added to the subtotal.
+      const totalsMatch = { ...matchQuery, status_flag: { $ne: "C" } };
+      if (matchQuery.status_flag) totalsMatch.$and = [{ status_flag: matchQuery.status_flag }];
       const totalsAgg = await OrdMast.aggregate([
-        { $match: matchQuery },
+        { $match: totalsMatch },
         {
           $group: {
             _id: null,
@@ -663,7 +680,7 @@ getAllShopDetails: async (req, res) => {
           ord_no: order.ord_no,
           ord_date: order.ord_date,
           ord_time: order.ord_time,
-          status: order.status_flag === "Y" ? "BILLED" : "PENDING",
+          status: STATUS_LABELS[order.status_flag] || "PENDING",
           customer: customerData,
           totals: {
             trx_total: Number(order.trx_total || 0),
@@ -837,9 +854,9 @@ getAllShopDetails: async (req, res) => {
           deletedCount: result.deletedCount,
         });
       } else {
-        res.status(404).json({
-          message: `No company records found with comp_code: ${compCode}.`,
-        });
+        sendErr(res, 404, 
+          `No company records found with comp_code: ${compCode}.`
+        );
       }
     } catch (error) {
       return sendServerError(res, error, "deleteCompMast");
@@ -859,9 +876,9 @@ getAllShopDetails: async (req, res) => {
           deletedCount: result.deletedCount,
         });
       } else {
-        res.status(404).json({
-          message: `item mast records not found with comp_code: ${compCode}.`,
-        });
+        sendErr(res, 404, 
+          `item mast records not found with comp_code: ${compCode}.`
+        );
       }
     } catch (error) {
       return sendServerError(res, error, "deleteItemMast");
@@ -963,7 +980,7 @@ getAllShopDetails: async (req, res) => {
       const { batch_id } = req.params;
 
       if (!batch_id) {
-        return res.status(400).json({ message: "batch_id is required" });
+        return sendErr(res, 400, "batch_id is required");
       }
 
       const status = await getBatchStatus(batch_id);
@@ -1095,10 +1112,10 @@ getAllShopDetails: async (req, res) => {
       const comp_code = req.comp_code; // From auth middleware
 
       // Find orders matching comp_code AND status_flag "N"
-      const pendingOrders = await OrdMast.find({
-        comp_code: String(comp_code),
-        status_flag: "N",
-      }).sort({ ord_date: -1, ord_no: -1 }); // Sort by latest date/order number
+      const pendingOrders = await OrdMast.find(
+        { comp_code: String(comp_code), status_flag: "N" },
+        ordMastProjection(isExtended(req))
+      ).sort({ ord_date: -1, ord_no: -1 }); // Sort by latest date/order number
 
       if (pendingOrders.length === 0) {
         return res.status(200).json({ message: "No pending orders found", data: [] });
@@ -1125,27 +1142,36 @@ getAllShopDetails: async (req, res) => {
   updateOrderStatus: async (req, res) => {
     try {
       const comp_code = req.comp_code; // From auth middleware
-      const { ord_no, status_flag } = req.body;
+      const { ord_no, status_flag, updated_at } = req.body || {};
 
       // 1. Validation
       if (!ord_no) {
-        return res.status(400).json({ message: "ord_no is required" });
+        return sendErr(res, 400, "ord_no is required");
       }
       if (!status_flag) {
-        return res.status(400).json({ message: "status_flag is required" });
+        return sendErr(res, 400, "status_flag is required");
       }
+      // N = pending, Y = billed, C = cancelled. Any transition is allowed.
       const normalizedStatus = String(status_flag).trim().toUpperCase();
-      if (normalizedStatus !== "N" && normalizedStatus !== "Y") {
-        return res.status(400).json({ message: "status_flag must be N or Y" });
+      if (!["N", "Y", "C"].includes(normalizedStatus)) {
+        return sendErr(res, 400, "status_flag must be N, Y or C");
+      }
+
+      // Optional stale check: updated_at = the order's updatedAt from the pull.
+      const filter = { comp_code: String(comp_code), ord_no: Number(ord_no) };
+      const hasUpdatedAt = updated_at !== undefined && updated_at !== null && String(updated_at).trim() !== "";
+      if (hasUpdatedAt) {
+        const pulledAt = new Date(String(updated_at).trim());
+        if (Number.isNaN(pulledAt.getTime())) {
+          return sendErr(res, 400, "updated_at must be a valid date/ISO string");
+        }
+        filter.updatedAt = pulledAt;
       }
 
       // 2. Find and Update
       // We search by comp_code AND ord_no to ensure tenancy security
       const updatedOrder = await OrdMast.findOneAndUpdate(
-        {
-          comp_code: String(comp_code),
-          ord_no: Number(ord_no)
-        },
+        filter,
         {
           $set: { status_flag: normalizedStatus }
         },
@@ -1153,9 +1179,13 @@ getAllShopDetails: async (req, res) => {
       );
 
       if (!updatedOrder) {
-        return res.status(404).json({
-          message: `Order #${ord_no} not found for this company.`
-        });
+        if (hasUpdatedAt) {
+          const exists = await OrdMast.exists({ comp_code: String(comp_code), ord_no: Number(ord_no) });
+          if (exists) {
+            return sendErr(res, 409, "This order was changed after you pulled it. Pull again before billing.");
+          }
+        }
+        return sendErr(res, 404, `Order #${ord_no} not found for this company.`);
       }
 
       return res.status(200).json({
@@ -1178,7 +1208,7 @@ getAllShopDetails: async (req, res) => {
     try {
       const comp_code = String(req.query.comp_code || req.comp_code || "").trim();
       if (!comp_code) {
-        return res.status(400).json({ message: "comp_code missing" });
+        return sendErr(res, 400, "comp_code missing");
       }
 
       const limitNum = Math.min(Number(req.query.limit || 1000), 5000);
@@ -1193,16 +1223,14 @@ getAllShopDetails: async (req, res) => {
       if (updated_since) {
         const dt = new Date(updated_since);
         if (Number.isNaN(dt.getTime())) {
-          return res
-            .status(400)
-            .json({ message: "updated_since must be a valid date/ISO string" });
+          return sendErr(res, 400, "updated_since must be a valid date/ISO string");
         }
         if (last_id) {
           // Tie-breaker: with updated_since + last_id (both from the previous
           // page's next_updated_since / next_last_id) rows sharing the boundary
           // timestamp are neither skipped nor repeated.
           if (!mongoose.Types.ObjectId.isValid(last_id)) {
-            return res.status(400).json({ message: "last_id must be a valid ObjectId" });
+            return sendErr(res, 400, "last_id must be a valid ObjectId");
           }
           q.$or = [
             { updatedAt: { $gt: dt } },
@@ -1213,12 +1241,15 @@ getAllShopDetails: async (req, res) => {
         }
       } else if (last_id) {
         if (!mongoose.Types.ObjectId.isValid(last_id)) {
-          return res.status(400).json({ message: "last_id must be a valid ObjectId" });
+          return sendErr(res, 400, "last_id must be a valid ObjectId");
         }
         q._id = { $gt: new mongoose.Types.ObjectId(last_id) };
       }
 
-      const docs = await OrdMast.find(q)
+      const extended = isExtended(req);
+      const mastProj = ordMastProjection(extended);
+      const trxProj = ordTrxProjection(extended);
+      const docs = await OrdMast.find(q, mastProj)
         .sort(updated_since ? { updatedAt: 1, _id: 1 } : { _id: 1 })
         .limit(limitNum)
         .lean();
@@ -1229,7 +1260,7 @@ getAllShopDetails: async (req, res) => {
       // group. The page may exceed `limit` by the size of that tie group.
       if (updated_since && !last_id && docs.length === limitNum) {
         const tail = docs[docs.length - 1];
-        const rest = await OrdMast.find({ comp_code, updatedAt: tail.updatedAt, _id: { $gt: tail._id } })
+        const rest = await OrdMast.find({ comp_code, updatedAt: tail.updatedAt, _id: { $gt: tail._id } }, mastProj)
           .sort({ _id: 1 })
           .lean();
         docs.push(...rest);
@@ -1249,7 +1280,7 @@ getAllShopDetails: async (req, res) => {
       const trxDocs = await OrdTrxfile.find({
         comp_code,
         ord_no: { $in: ordNos },
-      }).lean();
+      }, trxProj).lean();
 
       const trxMap = new Map();
       for (const trx of trxDocs) {
@@ -1283,7 +1314,7 @@ getAllShopDetails: async (req, res) => {
     try {
       const comp_code = String(req.query.comp_code || req.comp_code || "").trim();
       if (!comp_code) {
-        return res.status(400).json({ message: "comp_code missing" });
+        return sendErr(res, 400, "comp_code missing");
       }
 
       const limitNum = Math.min(Number(req.query.limit || 2000), 10000);
@@ -1298,16 +1329,14 @@ getAllShopDetails: async (req, res) => {
       if (updated_since) {
         const dt = new Date(updated_since);
         if (Number.isNaN(dt.getTime())) {
-          return res
-            .status(400)
-            .json({ message: "updated_since must be a valid date/ISO string" });
+          return sendErr(res, 400, "updated_since must be a valid date/ISO string");
         }
         if (last_id) {
           // Tie-breaker: with updated_since + last_id (both from the previous
           // page's next_updated_since / next_last_id) rows sharing the boundary
           // timestamp are neither skipped nor repeated.
           if (!mongoose.Types.ObjectId.isValid(last_id)) {
-            return res.status(400).json({ message: "last_id must be a valid ObjectId" });
+            return sendErr(res, 400, "last_id must be a valid ObjectId");
           }
           q.$or = [
             { updatedAt: { $gt: dt } },
@@ -1318,12 +1347,15 @@ getAllShopDetails: async (req, res) => {
         }
       } else if (last_id) {
         if (!mongoose.Types.ObjectId.isValid(last_id)) {
-          return res.status(400).json({ message: "last_id must be a valid ObjectId" });
+          return sendErr(res, 400, "last_id must be a valid ObjectId");
         }
         q._id = { $gt: new mongoose.Types.ObjectId(last_id) };
       }
 
-      const docs = await OrdTrxfile.find(q)
+      const extended = isExtended(req);
+      const mastProj = ordMastProjection(extended);
+      const trxProj = ordTrxProjection(extended);
+      const docs = await OrdTrxfile.find(q, trxProj)
         .sort(updated_since ? { updatedAt: 1, _id: 1 } : { _id: 1 })
         .limit(limitNum)
         .lean();
@@ -1331,7 +1363,7 @@ getAllShopDetails: async (req, res) => {
       // updated_since alone: never split an updatedAt tie group (see pullOrderMast).
       if (updated_since && !last_id && docs.length === limitNum) {
         const tail = docs[docs.length - 1];
-        const rest = await OrdTrxfile.find({ comp_code, updatedAt: tail.updatedAt, _id: { $gt: tail._id } })
+        const rest = await OrdTrxfile.find({ comp_code, updatedAt: tail.updatedAt, _id: { $gt: tail._id } }, trxProj)
           .sort({ _id: 1 })
           .lean();
         docs.push(...rest);
@@ -1351,7 +1383,7 @@ getAllShopDetails: async (req, res) => {
       const mastDocs = await OrdMast.find({
         comp_code,
         ord_no: { $in: ordNos },
-      }).lean();
+      }, mastProj).lean();
 
       const mastMap = new Map();
       for (const mast of mastDocs) {
@@ -1415,17 +1447,15 @@ getAllShopDetails: async (req, res) => {
       console.log("Compcode : ", tokenCompCode, bodyCompCode)
       console.log("Compcode check: ", tokenCompCode === bodyCompCode)
       if (!bodyCompCode) {
-        return res.status(400).json({ message: "comp_code is required" });
+        return sendErr(res, 400, "comp_code is required");
       }
 
       if (!tokenCompCode) {
-        return res.status(401).json({ message: "Unauthorized: missing comp_code in token" });
+        return sendErr(res, 401, "Unauthorized: missing comp_code in token");
       }
 
       if (tokenCompCode !== bodyCompCode) {
-        return res.status(403).json({
-          message: "Forbidden: you can delete only your own company data",
-        });
+        return sendErr(res, 403, "Forbidden: you can delete only your own company data");
       }
 
       const result = await CustMast.deleteMany({ comp_code: bodyCompCode });
@@ -1450,17 +1480,15 @@ getAllShopDetails: async (req, res) => {
       const bodyCompCode = String(req.body?.comp_code || "").trim();
 
       if (!bodyCompCode) {
-        return res.status(400).json({ message: "comp_code is required" });
+        return sendErr(res, 400, "comp_code is required");
       }
 
       if (!tokenCompCode) {
-        return res.status(401).json({ message: "Unauthorized: missing comp_code in token" });
+        return sendErr(res, 401, "Unauthorized: missing comp_code in token");
       }
 
       if (tokenCompCode !== bodyCompCode) {
-        return res.status(403).json({
-          message: "Forbidden: you can delete only your own company data",
-        });
+        return sendErr(res, 403, "Forbidden: you can delete only your own company data");
       }
 
       const result = await ItemMast.deleteMany({ comp_code: bodyCompCode });
@@ -1485,17 +1513,15 @@ getAllShopDetails: async (req, res) => {
       const bodyCompCode = String(req.body?.comp_code || "").trim();
 
       if (!bodyCompCode) {
-        return res.status(400).json({ message: "comp_code is required" });
+        return sendErr(res, 400, "comp_code is required");
       }
 
       if (!tokenCompCode) {
-        return res.status(401).json({ message: "Unauthorized: missing comp_code in token" });
+        return sendErr(res, 401, "Unauthorized: missing comp_code in token");
       }
 
       if (tokenCompCode !== bodyCompCode) {
-        return res.status(403).json({
-          message: "Forbidden: you can delete only your own company data",
-        });
+        return sendErr(res, 403, "Forbidden: you can delete only your own company data");
       }
 
       const result = await UserMast.deleteMany({ comp_code: bodyCompCode });
@@ -1829,6 +1855,12 @@ export async function generateHTMLBill(comp_code, ord_no, ordMast, trxItems) {
 // "Failed to launch the browser process ... ptrace: Input/output error".
 let browserPromise = null;
 
+/** One line for the startup log: which Chrome bills use (PDFKit is the fallback). */
+export function describePdfRenderer() {
+  const p = resolveExecutablePath();
+  return `[pdf] bills render with Chrome (${p ? `executablePath=${p}` : "Puppeteer's own chrome-headless-shell"}); PDFKit fallback if Chrome fails`;
+}
+
 function resolveExecutablePath() {
   const p = process.env.PUPPETEER_EXECUTABLE_PATH || process.env.CHROME_PATH;
   if (!p || p.includes("/snap/")) return undefined; // let Puppeteer use its own Chrome
@@ -1912,7 +1944,7 @@ export async function generateBillPdf(comp_code, ord_no, ordMast, trxItems) {
     } catch (chromeErr) {
       chromeDisabledUntil = Date.now() + CHROME_RETRY_AFTER_MS;
       console.error(
-        `[bill] Chrome PDF failed for order ${ord_no}, falling back to PDFKit ` +
+        `[pdf] Chrome PDF failed for order ${ord_no}, falling back to PDFKit ` +
           `(Chrome skipped for ${CHROME_RETRY_AFTER_MS / 60000} min):`,
         chromeErr.message
       );

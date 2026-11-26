@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import connectDB from "./config/db.js";
 import { getJwtSecret } from "./config/jwt.js";
 import { createApp } from "./createApp.js";
+import { describePdfRenderer } from "./controllers/cust.controller.js";
 
 dotenv.config();
 
@@ -20,4 +21,5 @@ connectDB();
 
 app.listen(port, () => {
   console.log(`Server is running on port ${port}`);
+  console.log(describePdfRenderer());
 });

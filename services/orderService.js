@@ -19,6 +19,11 @@ export class HttpError extends Error {
 }
 
 export const BILLED_MESSAGE = "Already billed — make changes in the billing software";
+export const CANCELLED_MESSAGE = "Cancelled in the billing software";
+// Orders the app may no longer edit or delete: billed (Y) or cancelled (C).
+const LOCKED_STATUSES = ["Y", "C"];
+const lockedError = (status) =>
+  status === "C" ? new HttpError(409, CANCELLED_MESSAGE) : status === "Y" ? new HttpError(409, BILLED_MESSAGE) : null;
 const MAX_LINES = 1000;
 const ORD_NO_ATTEMPTS = 5;
 const EDIT_LOCK_MS = 30000;
@@ -198,7 +203,7 @@ async function acquireEditLock(order) {
   const locked = await OrdMast.findOneAndUpdate(
     {
       _id: order._id,
-      status_flag: { $ne: "Y" },
+      status_flag: { $nin: LOCKED_STATUSES },
       $or: [{ edit_lock_until: { $exists: false } }, { edit_lock_until: null }, { edit_lock_until: { $lt: now } }],
     },
     { $set: { edit_lock: lockId, edit_lock_until: new Date(now.getTime() + EDIT_LOCK_MS) } },
@@ -206,7 +211,7 @@ async function acquireEditLock(order) {
   ).lean();
   if (locked) return lockId;
   const fresh = await OrdMast.findById(order._id).select("status_flag").lean();
-  if (fresh?.status_flag === "Y") throw new HttpError(409, BILLED_MESSAGE);
+  if (lockedError(fresh?.status_flag)) throw lockedError(fresh.status_flag);
   throw new HttpError(409, "This order is being updated on another device. Please try again in a moment.");
 }
 
@@ -217,7 +222,7 @@ const releaseEditLock = (orderId, lockId) =>
 export async function updateOrder({ comp_code, user_code, ord_no, body }) {
   const existing = await OrdMast.findOne({ comp_code, ord_no, user_code }).lean();
   if (!existing) throw new HttpError(404, "Order not found");
-  if (existing.status_flag === "Y") throw new HttpError(409, BILLED_MESSAGE);
+  if (lockedError(existing.status_flag)) throw lockedError(existing.status_flag);
 
   const { customer, items, ord_date, ord_time } = body || {};
   if (!Array.isArray(items) || items.length === 0) throw new HttpError(400, "At least one item is required");
@@ -235,7 +240,7 @@ export async function updateOrder({ comp_code, user_code, ord_no, body }) {
 async function updateLocked({ comp_code, ord_no, user_code, lockId, items, customer, ord_date, ord_time }) {
   const existing = await OrdMast.findOne({ comp_code, ord_no, user_code }).lean();
   if (!existing) throw new HttpError(404, "Order not found");
-  if (existing.status_flag === "Y") throw new HttpError(409, BILLED_MESSAGE);
+  if (lockedError(existing.status_flag)) throw lockedError(existing.status_flag);
   const oldLines = await OrdTrxfile.find({ comp_code, ord_no }).sort({ line_no: 1 }).lean();
 
   // Old app versions omit newer fields (e.g. free): keep the stored value
@@ -284,7 +289,7 @@ async function updateLocked({ comp_code, ord_no, user_code, lockId, items, custo
     let updated;
     try {
       updated = await OrdMast.updateOne(
-        { _id: existing._id, edit_lock: lockId, status_flag: { $ne: "Y" } },
+        { _id: existing._id, edit_lock: lockId, status_flag: { $nin: LOCKED_STATUSES } },
         {
           $set: {
             ord_date: newDate,
@@ -311,7 +316,10 @@ async function updateLocked({ comp_code, ord_no, user_code, lockId, items, custo
       // Either billed meanwhile (lock still ours → put the old lines back) or
       // our lock expired and another device took over (leave its lines alone).
       const restored = await restoreOld().catch(() => false);
-      if (restored) throw new HttpError(409, BILLED_MESSAGE);
+      if (restored) {
+        const fresh = await OrdMast.findById(existing._id).select("status_flag").lean();
+        throw lockedError(fresh?.status_flag) || new HttpError(409, BILLED_MESSAGE);
+      }
       throw new HttpError(409, "This order was changed on another device. Please reopen it and try again.");
     }
   }
@@ -328,15 +336,16 @@ async function updateLocked({ comp_code, ord_no, user_code, lockId, items, custo
 export async function deleteOrder({ comp_code, user_code, ord_no }) {
   const existing = await OrdMast.findOne({ comp_code, ord_no, user_code }).lean();
   if (!existing) throw new HttpError(404, "Order not found");
-  if (existing.status_flag === "Y") throw new HttpError(409, BILLED_MESSAGE);
+  if (lockedError(existing.status_flag)) throw lockedError(existing.status_flag);
 
   const lockId = await acquireEditLock(existing);
   // Delete the header first (guarded by the lock and not-billed), then lines,
   // so a concurrent "mark billed" can't leave a billed header without lines.
-  const orderDeleteResult = await OrdMast.deleteOne({ _id: existing._id, edit_lock: lockId, status_flag: { $ne: "Y" } });
+  const orderDeleteResult = await OrdMast.deleteOne({ _id: existing._id, edit_lock: lockId, status_flag: { $nin: LOCKED_STATUSES } });
   if (orderDeleteResult.deletedCount !== 1) {
     await releaseEditLock(existing._id, lockId);
-    throw new HttpError(409, BILLED_MESSAGE);
+    const fresh = await OrdMast.findById(existing._id).select("status_flag").lean();
+    throw lockedError(fresh?.status_flag) || new HttpError(409, BILLED_MESSAGE);
   }
   const lineDeleteResult = await OrdTrxfile.deleteMany({ comp_code, ord_no });
   return { ord_no, deletedLineItems: lineDeleteResult.deletedCount, deletedOrders: orderDeleteResult.deletedCount };
