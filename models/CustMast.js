@@ -26,6 +26,11 @@ custMastSchema.index(
   { comp_code: 1, cust_name: 1 },
   { name: "comp_code_1_cust_name_1_ci", collation: { locale: "en", strength: 2 } }
 );
+// Same, with the _id tie-breaker /allcust now sorts by (stable paging).
+custMastSchema.index(
+  { comp_code: 1, cust_name: 1, _id: 1 },
+  { name: "comp_code_1_cust_name_1__id_1_ci", collation: { locale: "en", strength: 2 } }
+);
 
 const CustMast = mongoose.model("CustMast", custMastSchema);
 

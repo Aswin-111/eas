@@ -244,7 +244,9 @@ const custController = {
 
       const customers = await CustMast.find(query)
         .collation({ locale: "en", strength: 2 }) // case-insensitive alphabetical sort
-        .sort({ cust_name: 1 }) // shop name alphabetical order
+        // _id breaks ties: names repeat, and skip/limit paging over a
+        // non-unique sort can repeat or skip customers between pages.
+        .sort({ cust_name: 1, _id: 1 })
         .skip(skip)
         .limit(limitNum)
         .lean();
