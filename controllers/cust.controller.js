@@ -907,7 +907,6 @@ getAllShopDetails: async (req, res) => {
       const invalidItems = [];
       const duplicateCheck = new Map();
 
-      console.log("Total items sync itemmast:", receivedItems?.length);
 
       receivedItems.forEach((item, index) => {
         const comp_code = String(item.comp_code ?? req.comp_code ?? "").trim();
@@ -1444,8 +1443,6 @@ getAllShopDetails: async (req, res) => {
     try {
       const tokenCompCode = String(req.comp_code || "").trim();
       const bodyCompCode = String(req.body?.comp_code || "").trim();
-      console.log("Compcode : ", tokenCompCode, bodyCompCode)
-      console.log("Compcode check: ", tokenCompCode === bodyCompCode)
       if (!bodyCompCode) {
         return sendErr(res, 400, "comp_code is required");
       }
