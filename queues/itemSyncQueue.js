@@ -86,34 +86,45 @@ export async function enqueueItemSyncBatch(normalizedItems, meta = {}) {
   const key = batchKey(batch_id);
 
   const connection = await ensureRedis();
-  await connection.hset(key, {
-    batch_id,
-    status: "queued",
-    total_chunks: chunks.length,
-    completed_chunks: 0,
-    failed_chunks: 0,
-    total_items: normalizedItems.length,
-    matched: 0,
-    modified: 0,
-    upserted: 0,
-    errors: JSON.stringify([]),
-    comp_codes: JSON.stringify(meta.comp_codes || []),
-    created_at: Date.now(),
-    updated_at: Date.now(),
-  });
-  await connection.expire(key, BATCH_TTL_SECONDS);
+  try {
+    await connection.hset(key, {
+      batch_id,
+      status: "queued",
+      total_chunks: chunks.length,
+      completed_chunks: 0,
+      failed_chunks: 0,
+      total_items: normalizedItems.length,
+      matched: 0,
+      modified: 0,
+      upserted: 0,
+      errors: JSON.stringify([]),
+      comp_codes: JSON.stringify(meta.comp_codes || []),
+      created_at: Date.now(),
+      updated_at: Date.now(),
+    });
+    await connection.expire(key, BATCH_TTL_SECONDS);
 
-  // Enqueue all chunk jobs tagged with the batch id
-  await getQueue().addBulk(
-    chunks.map((chunk, index) => ({
-      name: "sync-item-chunk",
-      data: {
-        batch_id,
-        chunk_index: index,
-        items: chunk,
-      },
-    }))
-  );
+    // Enqueue all chunk jobs tagged with the batch id
+    await getQueue().addBulk(
+      chunks.map((chunk, index) => ({
+        name: "sync-item-chunk",
+        data: {
+          batch_id,
+          chunk_index: index,
+          items: chunk,
+        },
+      }))
+    );
+  } catch (err) {
+    // Redis went away between the health check and the writes: don't leave a
+    // "queued" batch that never moves, and tell the client to sync again
+    // (re-sending is safe: every row is an upsert).
+    await connection.del(key).catch(() => {});
+    console.error(`[item-sync] enqueue failed for batch ${batch_id}:`, err.message);
+    throw new QueueUnavailableError(
+      "Item sync is temporarily unavailable. Please sync again in a minute."
+    );
+  }
 
   return {
     batch_id,
@@ -135,9 +146,10 @@ export async function getBatchStatus(batch_id) {
   const completed_chunks = Number(data.completed_chunks || 0);
   const failed_chunks = Number(data.failed_chunks || 0);
 
+  const errors = JSON.parse(data.errors || "[]");
   let status = data.status || "queued";
   if (completed_chunks + failed_chunks >= total_chunks && total_chunks > 0) {
-    status = failed_chunks > 0 ? "completed_with_errors" : "completed";
+    status = failed_chunks > 0 || errors.length > 0 ? "completed_with_errors" : "completed";
   } else if (completed_chunks + failed_chunks > 0) {
     status = "processing";
   }
@@ -156,7 +168,7 @@ export async function getBatchStatus(batch_id) {
     matched: Number(data.matched || 0),
     modified: Number(data.modified || 0),
     upserted: Number(data.upserted || 0),
-    errors: JSON.parse(data.errors || "[]"),
+    errors,
     // Used by getSyncStatus for the tenant check; not sent to clients.
     comp_codes: JSON.parse(data.comp_codes || "[]"),
     created_at: Number(data.created_at || 0),

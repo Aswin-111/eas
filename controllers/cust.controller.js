@@ -170,6 +170,31 @@ const ordTrxProjection = (extended) => (extended ? {} : excludeProjection(ORDTRX
 
 const STATUS_LABELS = { Y: "BILLED", C: "CANCELLED" };
 
+// Orders saved before the money fix stored header totals as float sums
+// (e.g. 3.3000000000000003). Return them at paise precision; same value.
+const paiseRound = (v) => (typeof v === "number" && Number.isFinite(v) ? fromPaise(Math.round(v * 100)) : v);
+const roundHeaderMoney = (doc) =>
+  doc
+    ? {
+        ...doc,
+        ...("trx_total" in doc ? { trx_total: paiseRound(doc.trx_total) } : {}),
+        ...("trx_netamount" in doc ? { trx_netamount: paiseRound(doc.trx_netamount) } : {}),
+      }
+    : doc;
+
+// Paging params from the query: whole numbers >= 1, bad input -> default,
+// huge values capped (page=1e300 used to reach Mongo as an invalid skip).
+const pageParam = (value, fallback, max) => {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(n, max);
+};
+const isScalar = (v) => v === undefined || v === null || typeof v === "string" || typeof v === "number";
+// Mongoose cast/validation errors are bad input (400), not server faults.
+const isBadInputError = (err) =>
+  ["CastError", "ValidationError", "StrictModeError"].includes(err?.name) ||
+  ["CastError", "ValidationError"].includes(err?.writeErrors?.[0]?.err?.name);
+
 const custController = {
   getAllUsers: async (req, res) => {
     try {
@@ -336,8 +361,14 @@ getAllShopDetails: async (req, res) => {
         Old_bal,
       } = req.body;
       const comp_code = req.comp_code;
-      if (!cust_name) {
-        return res.status(400).json({ message: "cust_name is required" });
+      if (![cust_name, cust_address, cust_phone, cust_area, cust_type, cust_gst].every(isScalar)) {
+        return sendErr(res, 400, "Customer fields must be text");
+      }
+      if (!cust_name || !String(cust_name).trim()) {
+        return sendErr(res, 400, "cust_name is required");
+      }
+      if (!isScalar(Old_bal) || (Old_bal !== undefined && Old_bal !== null && Old_bal !== "" && !Number.isFinite(Number(Old_bal)))) {
+        return sendErr(res, 400, "Old_bal must be a number");
       }
 
       const latest = await getLatestCustNumber(comp_code);
@@ -381,8 +412,8 @@ getAllShopDetails: async (req, res) => {
         return res.status(401).json({ message: "Invalid token context" });
       }
 
-      const pageNum = Math.max(Number(req.query.page || 1), 1);
-      const limitNum = Math.max(Number(req.query.limit || 10), 1);
+      const pageNum = pageParam(req.query.page, 1, 100000);
+      const limitNum = pageParam(req.query.limit, 10, 1000);
       const skip = (pageNum - 1) * limitNum;
 
       const from = req.query.from ? String(req.query.from).trim() : null;
@@ -576,7 +607,7 @@ getAllShopDetails: async (req, res) => {
           totalPages: Math.ceil(total / limitNum),
         },
         subtotal: totals,
-        data: orders,
+        data: orders.map(roundHeaderMoney),
       });
     } catch (error) {
       console.error("getOrderReports error:", error);
@@ -683,8 +714,8 @@ getAllShopDetails: async (req, res) => {
           status: STATUS_LABELS[order.status_flag] || "PENDING",
           customer: customerData,
           totals: {
-            trx_total: Number(order.trx_total || 0),
-            trx_netamount: Number(order.trx_netamount || 0),
+            trx_total: paiseRound(Number(order.trx_total || 0)),
+            trx_netamount: paiseRound(Number(order.trx_netamount || 0)),
           },
         },
 
@@ -920,10 +951,10 @@ getAllShopDetails: async (req, res) => {
         item_code = item_code.replace(/\s+/g, "");
         const key = `${comp_code}::${item_code}`;
 
-        if (duplicateCheck.has(key)) {
-          console.warn(`Duplicate item_code ${item_code} for comp ${comp_code}`);
-        }
-        duplicateCheck.set(key, true);
+        // Duplicate item_code: the last row wins (two copies in parallel
+        // chunks used to race).
+        if (duplicateCheck.has(key)) normalizedItems[duplicateCheck.get(key)] = null;
+        duplicateCheck.set(key, normalizedItems.length);
 
         normalizedItems.push({
           ...item,
@@ -931,6 +962,11 @@ getAllShopDetails: async (req, res) => {
           item_code,
         });
       });
+      const duplicates = normalizedItems.filter((x) => x === null).length;
+      if (duplicates > 0) {
+        console.warn(`${duplicates} duplicate item_code row(s) ignored (last row kept)`);
+        for (let i = normalizedItems.length - 1; i >= 0; i--) if (normalizedItems[i] === null) normalizedItems.splice(i, 1);
+      }
 
       if (invalidItems.length > 0) {
         console.warn(`${invalidItems.length} invalid items skipped`);
@@ -1015,8 +1051,8 @@ getAllShopDetails: async (req, res) => {
         return res.status(200).json({ message: "No customers to sync." });
       }
 
-      // Match comp_code AND cust_code
-      const bulkOps = customers.map((cust) => ({
+      // Match comp_code AND cust_code. Never $set _id (immutable → 500).
+      const bulkOps = customers.map(({ _id, ...cust }) => ({
         updateOne: {
           filter: {
             comp_code: String(cust.comp_code),
@@ -1038,6 +1074,11 @@ getAllShopDetails: async (req, res) => {
         },
       });
     } catch (error) {
+      if (isBadInputError(error)) {
+        return sendError(res, 400, "Validation Failed", {
+          errors: [{ path: error.path || error.writeErrors?.[0]?.err?.path || "", message: "A value has the wrong type" }],
+        });
+      }
       return sendServerError(res, error, "syncCustMast", "Internal Server Error");
     }
   },
@@ -1146,6 +1187,10 @@ getAllShopDetails: async (req, res) => {
       // 1. Validation
       if (!ord_no) {
         return sendErr(res, 400, "ord_no is required");
+      }
+      const ordNum = typeof ord_no === "number" || typeof ord_no === "string" ? Number(ord_no) : NaN;
+      if (!Number.isSafeInteger(ordNum) || ordNum <= 0) {
+        return sendErr(res, 400, "ord_no must be a whole number");
       }
       if (!status_flag) {
         return sendErr(res, 400, "status_flag is required");
@@ -1291,7 +1336,7 @@ getAllShopDetails: async (req, res) => {
       const enrichedDocs = docs.map((doc) => {
         const key = `${doc.comp_code}__${doc.ord_no}`;
         return {
-          ...doc,
+          ...roundHeaderMoney(doc),
           trx_files: trxMap.get(key) || [],
         };
       });
@@ -1394,7 +1439,7 @@ getAllShopDetails: async (req, res) => {
         const key = `${doc.comp_code}__${doc.ord_no}`;
         return {
           ...doc,
-          order_mast: mastMap.get(key) || null,
+          order_mast: roundHeaderMoney(mastMap.get(key)) || null,
         };
       });
 
@@ -1827,7 +1872,7 @@ export async function generateHTMLBill(comp_code, ord_no, ordMast, trxItems) {
           <th class="num">MRP</th>
           <th class="num">Rate</th>
           <th class="num">Tax %</th>
-          <th class="num">Disc</th>
+          <th class="num">Disc %</th>
           <th class="num">Subtotal</th>
         </tr>
       </thead>
@@ -2038,7 +2083,7 @@ export async function generatePdfKitBill(comp_code, ord_no, ordMast, trxItems, {
       { key: "mrp", label: "MRP", w: 38, align: "right" },
       { key: "rate", label: "Rate", w: 38, align: "right" },
       { key: "tax", label: "Tax %", w: 30, align: "right" },
-      { key: "disc", label: "Disc", w: 30, align: "right" },
+      { key: "disc", label: "Disc%", w: 30, align: "right" },
       { key: "total", label: "Subtotal", w: 48, align: "right" },
     ];
     cols[1].w = W - cols.reduce((sum, c) => sum + c.w, 0);

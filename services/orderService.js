@@ -368,7 +368,7 @@ export function summariseStoredLines(lines) {
     }
   }
   return {
-    total_qty,
+    total_qty: Number(total_qty.toFixed(6)), // no float noise (1.1 + 2.2)
     subtotal: fromPaise(subtotal_paise),
     taxable: fromPaise(taxable_paise),
     tax: fromPaise(subtotal_paise - taxable_paise),

@@ -22,6 +22,23 @@ await connectDB();
 
 const CONCURRENCY = Number(process.env.ITEM_SYNC_CONCURRENCY || 3);
 
+// One error entry per chunk (a re-run replaces it); `failed` also counts the
+// chunk as failed and marks it done so a later re-run doesn't count it again.
+async function recordChunkError(key, chunk_index, { message, item_count }, failed = false) {
+  const errors = JSON.parse((await connection.hget(key, "errors")) || "[]").filter(
+    (e) => e.chunk_index !== chunk_index
+  );
+  errors.push({ chunk_index, message, item_count, at: Date.now() });
+  const multi = connection.multi();
+  if (failed) {
+    multi.hincrby(key, "failed_chunks", 1);
+    multi.hset(key, `chunk_done:${chunk_index}`, 1);
+  }
+  multi.hset(key, "errors", JSON.stringify(errors));
+  multi.hset(key, "updated_at", Date.now());
+  await multi.exec();
+}
+
 const worker = new Worker(
   ITEM_SYNC_QUEUE,
   async (job) => {
@@ -42,44 +59,52 @@ const worker = new Worker(
       },
     }));
 
+    // A chunk is counted once, however often BullMQ runs it (retry after a
+    // failure, or stalled-job recovery after a Redis blip).
+    const doneField = `chunk_done:${chunk_index}`;
+    if (await connection.hget(key, doneField)) return { chunk_index, duplicate: true };
+
     try {
       const result = await ItemMast.bulkWrite(bulkOps, { ordered: false });
 
       const matched = result.matchedCount ?? 0;
       const modified = result.modifiedCount ?? 0;
       const upserted = result.upsertedCount ?? 0;
+      // Rows mongoose could not cast (e.g. item_price1 "1,200.00") are skipped
+      // without throwing; report them instead of a silent "completed".
+      const skipped = (result.mongoose?.validationErrors || []).length;
 
       const multi = connection.multi();
       multi.hincrby(key, "matched", matched);
       multi.hincrby(key, "modified", modified);
       multi.hincrby(key, "upserted", upserted);
       multi.hincrby(key, "completed_chunks", 1);
+      multi.hset(key, doneField, 1);
       multi.hset(key, "status", "processing");
       multi.hset(key, "updated_at", Date.now());
       await multi.exec();
+      if (skipped > 0) {
+        await recordChunkError(key, chunk_index, {
+          message: `${skipped} row(s) skipped: a number field could not be read`,
+          item_count: skipped,
+        });
+      }
 
-      return { chunk_index, matched, modified, upserted };
+      return { chunk_index, matched, modified, upserted, skipped };
     } catch (err) {
       console.error(
         `item-sync chunk ${chunk_index} (batch ${batch_id}) failed:`,
         err.message
       );
 
-      // Record the failure against the batch, but don't blow up other chunks.
-      const errorsRaw = await connection.hget(key, "errors");
-      const errors = JSON.parse(errorsRaw || "[]");
-      errors.push({
-        chunk_index,
-        message: err.message,
-        item_count: items.length,
-        at: Date.now(),
-      });
-
-      const multi = connection.multi();
-      multi.hincrby(key, "failed_chunks", 1);
-      multi.hset(key, "errors", JSON.stringify(errors));
-      multi.hset(key, "updated_at", Date.now());
-      await multi.exec();
+      // Count the chunk as failed only when BullMQ will not retry it again.
+      const attempts = Number(job.opts?.attempts || 1);
+      const finalAttempt = Number(job.attemptsMade || 0) + 1 >= attempts;
+      if (finalAttempt) {
+        await recordChunkError(key, chunk_index, { message: err.message, item_count: items.length }, true).catch(
+          () => {}
+        );
+      }
 
       // Re-throw so BullMQ applies its retry/backoff policy for this chunk.
       throw err;
@@ -93,6 +118,11 @@ const worker = new Worker(
 
 worker.on("completed", (job) => {
   console.log(`Chunk job ${job.id} completed (batch ${job.data.batch_id})`);
+});
+
+// Without an "error" listener BullMQ prints a full stack on every Redis hiccup.
+worker.on("error", (err) => {
+  console.error("item-sync worker error:", err.message);
 });
 
 worker.on("failed", (job, err) => {
