@@ -27,17 +27,22 @@ const CONCURRENCY = Number(process.env.ITEM_SYNC_CONCURRENCY || 3);
 
 // One error entry per chunk (a re-run replaces it); `failed` also counts the
 // chunk as failed and marks it done so a later re-run doesn't count it again.
-async function recordChunkError(key, chunk_index, { message, item_count }, failed = false) {
+async function chunkErrorsJson(key, chunk_index, { message, item_count }) {
   const errors = JSON.parse((await connection.hget(key, "errors")) || "[]").filter(
     (e) => e.chunk_index !== chunk_index
   );
   errors.push({ chunk_index, message, item_count, at: Date.now() });
+  return JSON.stringify(errors);
+}
+
+async function recordChunkError(key, chunk_index, { message, item_count }, failed = false) {
+  const errorsJson = await chunkErrorsJson(key, chunk_index, { message, item_count });
   const multi = connection.multi();
   if (failed) {
     multi.hincrby(key, "failed_chunks", 1);
     multi.hset(key, `chunk_done:${chunk_index}`, 1);
   }
-  multi.hset(key, "errors", JSON.stringify(errors));
+  multi.hset(key, "errors", errorsJson);
   multi.hset(key, "updated_at", Date.now());
   await multi.exec();
 }
@@ -77,6 +82,14 @@ const worker = new Worker(
       // without throwing; report them instead of a silent "completed".
       const skipped = (result.mongoose?.validationErrors || []).length;
 
+      // The skipped-rows error goes in the same MULTI as the completion, so a
+      // status poll never sees "completed" before the error is recorded.
+      const errorsJson = skipped > 0
+        ? await chunkErrorsJson(key, chunk_index, {
+            message: `${skipped} row(s) skipped: a number field could not be read`,
+            item_count: skipped,
+          })
+        : null;
       const multi = connection.multi();
       multi.hincrby(key, "matched", matched);
       multi.hincrby(key, "modified", modified);
@@ -84,14 +97,9 @@ const worker = new Worker(
       multi.hincrby(key, "completed_chunks", 1);
       multi.hset(key, doneField, 1);
       multi.hset(key, "status", "processing");
+      if (errorsJson) multi.hset(key, "errors", errorsJson);
       multi.hset(key, "updated_at", Date.now());
       await multi.exec();
-      if (skipped > 0) {
-        await recordChunkError(key, chunk_index, {
-          message: `${skipped} row(s) skipped: a number field could not be read`,
-          item_count: skipped,
-        });
-      }
 
       return { chunk_index, matched, modified, upserted, skipped };
     } catch (err) {

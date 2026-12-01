@@ -222,8 +222,8 @@ const custController = {
     try {
       const comp_code = req.comp_code;
 
-      const pageNum = Math.max(Number(req.query.page || 1), 1);
-      const limitNum = Math.max(Number(req.query.limit || 10), 1);
+      const pageNum = pageParam(req.query.page, 1, 100000);
+      const limitNum = pageParam(req.query.limit, 10, 1000);
       const skip = (pageNum - 1) * limitNum;
       const area = searchParam(req.query.area);
       const name = searchParam(req.query.name);
@@ -293,8 +293,8 @@ getAllShopDetails: async (req, res) => {
     }
 
     // ✅ Pagination params (same convention as getAllCust)
-    const pageNum = Math.max(Number(req.body?.page ?? req.query?.page ?? 1), 1);
-    const limitNum = Math.max(Number(req.body?.limit ?? req.query?.limit ?? 20), 1);
+    const pageNum = pageParam(req.body?.page ?? req.query?.page, 1, 100000);
+    const limitNum = pageParam(req.body?.limit ?? req.query?.limit, 20, 1000);
     const skip = (pageNum - 1) * limitNum;
 
     const query = {
@@ -969,7 +969,9 @@ getAllShopDetails: async (req, res) => {
       const duplicates = normalizedItems.filter((x) => x === null).length;
       if (duplicates > 0) {
         console.warn(`${duplicates} duplicate item_code row(s) ignored (last row kept)`);
-        for (let i = normalizedItems.length - 1; i >= 0; i--) if (normalizedItems[i] === null) normalizedItems.splice(i, 1);
+        const kept = normalizedItems.filter((x) => x !== null);
+        normalizedItems.length = 0;
+        normalizedItems.push(...kept);
       }
 
       if (invalidItems.length > 0) {
@@ -1592,8 +1594,8 @@ getAllShopDetails: async (req, res) => {
     try {
       const comp_code = String(req.query.comp_code || "").trim();
 
-      const pageNum = Math.max(Number(req.query.page || 1), 1);
-      const limitNum = Math.max(Number(req.query.limit || 10), 1);
+      const pageNum = pageParam(req.query.page, 1, 100000);
+      const limitNum = pageParam(req.query.limit, 10, 1000);
       const skip = (pageNum - 1) * limitNum;
       const area = searchParam(req.query.area);
       const name = searchParam(req.query.name);
