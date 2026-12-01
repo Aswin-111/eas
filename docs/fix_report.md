@@ -8,6 +8,80 @@
 - `TESTING.md`: how to run the tests.
 - `order_app_audit.md` §0: what changed in the system map.
 
+## 000. Critical-bug audit (fourth run, 2026-12-01)
+
+Branch `fix/critical-audit` in `backend/` and `ezbiz/`, created from local `main`. `whitelist_admin/` is unchanged. The full findings table is in `critical_audit.md`; evidence and failing tests are in `critical_audit_3a.md` to `critical_audit_3d.md`.
+
+**Blank item list.**
+- **Cause:** list rows passed raw server values into typed widget parameters, e.g. `item['item_qty']` into `ShopItemCard`'s `int stock` (`stock.dart:329`). A fractional stock (`2.5`) or a numeric string threw in `build`.
+- **Effect:** a release build swaps the row for a blank error box about 100,000 px tall, so everything after the first rows is unreachable.
+- **Same pattern:** customer rows (empty name, numeric phone), the order page header (numeric phone), and the order-history and `/shopdetails` paging fields.
+- **Fix:** `ezbiz/lib/helper/num_parse.dart` (`asDouble`, `asInt`, `asText`, `qtyText`, `initialOf`), used for every server value the app reads.
+
+**Quantity edit shifts the price.**
+- **Cause:** reproduced on `origin/main` (7a4ecaf, the build reps run). Re-opening a cart line removed tax again each time. Item at ₹145, 18% tax, 15% discount, qty 1→2→3→1: rate 122.88 → 104.14 → 88.25 → 74.79.
+- **Status:** already fixed on local `main` (300c8f5 for the cart, fc98af2 for the edit screen) but never pushed or released. **Reps need a new APK.**
+- **"CASH":** a customer record, not a code path. It is priced by `cust_type`: `W` gets `item_price2` when it is above 0, anything else gets `item_price1`.
+
+**Also fixed (each with a test that failed first):**
+- **App:**
+  - the dialog Subtotal after a Net Rate edit now matches what is billed;
+  - typing Quantity or Discount no longer moves the Net Rate shown;
+  - re-editing a saved line keeps its cess; an item added while editing sends no cess, like a new order;
+  - customer and order lists drop stale responses (request counter), time out after 20 s, show errors with retry, and support pull-to-refresh;
+  - the results badge shows the server total;
+  - fractional stock is shown in full;
+  - the edit-order Stock field shows catalogue stock;
+  - a missing order total shows "—";
+  - `StockPage` is on `ApiClient`.
+- **Backend:**
+  - item-sync chunks are counted once, with failure only on the final attempt; skipped rows are reported in the same MULTI;
+  - an enqueue failure returns 503 "sync again" with no orphaned batch;
+  - `/sync-custmast` answers 400 instead of 500 for bad values;
+  - 500s on bad paging, `ord_no` and create-customer input are gone;
+  - for duplicate `item_code` rows in one upload, the last row wins;
+  - debug logs removed from hot paths;
+  - float-sum totals on legacy orders are rounded on output;
+  - `total_qty` has no float noise;
+  - the bill column reads "Disc %";
+  - `/allcust` breaks ties on `_id`, with a new index.
+- **Owner decisions applied:**
+  - **Sync numbers:** a missing key keeps the stored value; `""` or null stores 0; digit-grouping commas are stripped (`1,200.00`, `1,20,000`); a comma decimal like `12,50` is rejected.
+  - **`trx_disc`:** never set on edit, the same as create.
+
+**Open question for the billing developer:** does the billing program read `OrdMast.trx_disc`?
+- New and edited orders no longer carry it.
+- Orders edited before this deploy still have the old value; the database was not touched, by instruction. A later edit leaves that old value stale.
+- If the program applies it as a bill-level discount on top of line discounts, those orders would be discounted twice.
+
+**Independent re-check:** a fresh reviewer that wrote none of the fixes found no Critical or High issues.
+- **Fixed from its report:**
+  - O(n²) duplicate removal;
+  - catalogue cess sent on edit;
+  - a status poll could see "completed" before the error was written;
+  - comma decimals read as thousands;
+  - `page=abc` on `/allcust`, `/shopdetails` and `/admin/allcust`.
+- **Left as notes:**
+  - stale `trx_disc` on already-edited orders (see above);
+  - `item_qty` in the order body still carries truncated stock (display only; changing it alters the request body);
+  - the pulls treat `limit=0` as "no limit", unchanged because the billing program may rely on it.
+
+**Left open:**
+- whitelist_admin findings 3c-17 to 3c-21 (stale company search, reload on tap, blank list on reload, raw errors, blank label). `whitelist_admin/test/prod_data_test.dart` (untracked) has 6 failing tests for them. That app's `main` lacks the earlier branch's work, so fixing it needs a decision on which branch to base it on.
+- The customer list, order history and create-customer screens still use raw `http`, so they can't be injected. They do have a timeout now; create-customer still has no 401 → login handling.
+- The stock screen's unreachable cart code (3a-5).
+- Redis reconnect log noise (3d-6).
+
+**Deploy:**
+- **Backend deploy needed:** sync fixes, 400s, rounding, `trx_disc`, `/allcust` sort. MongoDB builds the new `comp_code_1_cust_name_1__id_1_ci` index at startup.
+- **New APK needed:** the qty-edit and blank-list fixes reach reps only through a new APK.
+- **Order:** the APK works with the old and new backend. Deploy the backend first, then roll out the APK.
+
+**Tests:**
+- backend `npm test` 407/407 (27 files); `npm run test:perf` 10/10.
+- ezbiz `flutter test` 140/140; `flutter analyze` 89 issues (baseline, no new); `flutter build apk --release` OK.
+- whitelist_admin: unchanged; 31/31 existing tests pass and analyze is clean.
+
 ## 00. Billing integration + wholesale rate (third run, 2026-11-26)
 
 Billing developer guide: `BILLING_INTEGRATION.md` (this folder).

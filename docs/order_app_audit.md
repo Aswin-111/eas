@@ -4,6 +4,35 @@ Single source of truth for future work. All paths are relative to the project ro
 
 ---
 
+## 00. Changes on branch `fix/critical-audit` (2026-12-01)
+
+These override §0 and everything below. Findings are in `critical_audit.md`.
+
+- **App, server JSON:** never cast server JSON (`as int`, `as double`), and never pass a raw map value into a typed widget parameter. Use `ezbiz/lib/helper/num_parse.dart`.
+- **App, lists:**
+  - The customer list (`home.dart`) and order history drop responses from an older request (`_requestSeq`).
+  - They time out after 20 s, show load errors with retry, and support pull-to-refresh.
+  - The badge shows the server `total`.
+  - `StockPage` uses `ApiClient`.
+- **App, item dialog:**
+  - Quantity and Discount change only the Subtotal.
+  - A Net Rate edit rounds the Rate to 2 dp before `computeLine`.
+  - A line keeps the Net Rate the rep saw (display only; the server recomputes `item_netrate`).
+  - Saved lines keep their cess; items added while editing send none.
+- **Backend sync:**
+  - Number fields go through `utils/numbers.js`: a missing key is kept, `""`/null → 0, digit grouping is stripped, non-numeric values are rejected.
+  - The worker counts each chunk once (`chunk_done:<i>`), records a failure only on the final attempt, and reports skipped rows in batch `errors`, which makes the status `completed_with_errors`.
+  - An enqueue failure returns 503 and deletes the batch.
+  - Duplicate `item_code`: the last row wins.
+- **Backend orders:**
+  - Edit never sets `trx_disc`.
+  - GET /orders/:n, report rows and pull headers return totals rounded to paise.
+  - `computed_summary.total_qty` is rounded to 6 dp.
+  - The bill column reads "Disc %".
+- **Backend input:** paging params use `pageParam` (whole number ≥ 1, capped) on `/order-reports`, `/allcust`, `/shopdetails` and `/admin/allcust`; `ord_no` must be a whole number; create-customer type-checks its fields; `/sync-custmast` strips `_id` and maps cast errors to 400.
+- **Backend `/allcust`:** sorts by `cust_name, _id` (new index `comp_code_1_cust_name_1__id_1_ci`).
+- **Production note:** `origin/main` (7a4ecaf) is what reps run. The re-open and edit-screen money fixes are on local `main` and this branch only.
+
 ## 0. Changes on branch `fix/edit-amount-audit` (2026-11-23), which override the sections below
 
 This section takes precedence over anything below it. Details are in `fix_report.md`; the bug analysis is in `bug_edit_amount.md`.
