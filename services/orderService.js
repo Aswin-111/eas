@@ -300,7 +300,8 @@ async function updateLocked({ comp_code, ord_no, user_code, lockId, items, custo
             act_address: keep(cust.address, existing.act_address),
             act_area: keep(cust.area, existing.act_area),
             act_type: keep(cust.type, existing.act_type),
-            trx_disc: fromPaise(order.disc_paise),
+            // trx_disc is never set (same as create): the app has only line
+            // discounts, and a bill-level trx_disc could be applied twice.
             trx_total: order.trx_total,
             trx_netamount: order.trx_total,
             line_count: lineDocs.length,

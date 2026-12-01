@@ -19,6 +19,7 @@ import bcrypt from "bcryptjs";
 import { enqueueItemSyncBatch, getBatchStatus } from "../queues/itemSyncQueue.js";
 import * as orderService from "../services/orderService.js";
 import { toPaise, fromPaise } from "../utils/money.js";
+import { numericPaths, cleanNumericFields } from "../utils/numbers.js";
 
 // Error details only outside production (never a stack).
 const devError = (error) => (process.env.NODE_ENV === "production" ? {} : { error: error?.message });
@@ -169,6 +170,7 @@ const ordMastProjection = (extended) =>
 const ordTrxProjection = (extended) => (extended ? {} : excludeProjection(ORDTRX_NEW));
 
 const STATUS_LABELS = { Y: "BILLED", C: "CANCELLED" };
+const CUST_NUMERIC = numericPaths(CustMast);
 
 // Orders saved before the money fix stored header totals as float sums
 // (e.g. 3.3000000000000003). Return them at paise precision; same value.
@@ -1052,7 +1054,7 @@ getAllShopDetails: async (req, res) => {
       }
 
       // Match comp_code AND cust_code. Never $set _id (immutable → 500).
-      const bulkOps = customers.map(({ _id, ...cust }) => ({
+      const bulkOps = customers.map(({ _id, ...row }) => cleanNumericFields(row, CUST_NUMERIC)).map((cust) => ({
         updateOne: {
           filter: {
             comp_code: String(cust.comp_code),

@@ -163,8 +163,8 @@ describe("worker writes through the mongoose model (schema casting)", () => {
     for (const d of docs) for (const f of NUMERIC) expect(typeof d[f], `${d.item_code}.${f}`).toBe("number");
   });
 
-  // OPEN 3d-1: needs a decision (should "" mean 0 or keep the stored value?) — see critical_audit.md.
-  it.skip("3d-1 empty strings for numeric fields are stored as Number, not null", async () => {
+  // Decision 3d-1: "" / null → 0 (never null), missing key → stored value kept.
+  it("3d-1 empty strings for numeric fields are stored as Number, not null", async () => {
     const batch_id = await newBatch(PROD_ROWS);
     await h.processor(job({ batch_id, chunk_index: 0, items: PROD_ROWS }));
     const a4 = await ItemMast.collection.findOne({ item_code: "A4" });
@@ -172,19 +172,29 @@ describe("worker writes through the mongoose model (schema casting)", () => {
     expect(bad, "numeric fields not stored as Number").toEqual([]);
   });
 
-  it("3d-2 a row with an uncastable number is reported, not silently dropped", async () => {
+  it("3d-2 thousands separators are parsed; a truly non-numeric value is reported, not silently dropped", async () => {
     const rows = [
       { comp_code: "12880", item_code: "G1", item_price1: 10 },
-      { comp_code: "12880", item_code: "BAD", item_price1: "1,200.00" },
-      { comp_code: "12880", item_code: "G2", item_price1: "₹45" },
+      { comp_code: "12880", item_code: "COMMA", item_price1: "1,200.00", item_mrp: "1,20,000" },
+      { comp_code: "12880", item_code: "BAD", item_price1: "₹45" },
     ];
     const batch_id = await newBatch(rows);
     await h.processor(job({ batch_id, chunk_index: 0, items: rows })).catch(() => {});
+    const comma = await ItemMast.collection.findOne({ item_code: "COMMA" });
     const stored = await ItemMast.countDocuments({});
     const s = await queue.getBatchStatus(batch_id);
-    const reported = s.errors.length > 0 || s.failed_chunks > 0;
-    // Today: 1 of 3 rows stored, chunk reported as a clean success.
-    expect({ stored, reported, status: s.status }).toEqual({ stored: 1, reported: true, status: expect.not.stringMatching(/^completed$/) });
+    expect({ stored, price: comma?.item_price1, mrp: comma?.item_mrp, errors: s.errors.length, status: s.status }).toEqual({
+      stored: 2, price: 1200, mrp: 120000, errors: 1, status: "completed_with_errors",
+    });
+  });
+
+  it("3d-1 a missing key keeps the stored price; null and '' store 0", async () => {
+    const b1 = await newBatch([1]);
+    await h.processor(job({ batch_id: b1, chunk_index: 0, items: [{ comp_code: "12880", item_code: "K1", item_price1: 80, item_price2: 70, item_mrp: 90 }] }));
+    const b2 = await newBatch([1]);
+    await h.processor(job({ batch_id: b2, chunk_index: 0, items: [{ comp_code: "12880", item_code: "K1", item_name: "Renamed", item_price2: "", item_mrp: null }] }));
+    const k1 = await ItemMast.collection.findOne({ item_code: "K1" });
+    expect({ name: k1.item_name, p1: k1.item_price1, p2: k1.item_price2, mrp: k1.item_mrp }).toEqual({ name: "Renamed", p1: 80, p2: 0, mrp: 0 });
   });
 });
 

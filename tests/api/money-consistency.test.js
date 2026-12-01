@@ -560,8 +560,8 @@ describe(`money consistency (seed ${SEED})`, () => {
     expect(await checkAllSurfaces()).toEqual([]);
   });
 
-  // OPEN 3b-1: confirm with the billing developer whether trx_disc is read — see critical_audit.md.
-  it.skip("11. [3b-1] create path vs edit path for the same cart store identical OrdMast/OrdTrxfile money (and pull identical headers)", async () => {
+  // Decision 3b-1: edit never sets trx_disc, exactly like create.
+  it("11. [3b-1] create path vs edit path for the same cart store identical OrdMast/OrdTrxfile money (and pull identical headers)", async () => {
     // 3b-1: an edited order's header carries trx_disc (orderService.js:303),
     // a created order with the very same cart has none (orderService.js:161),
     // so the billing program pulls different header money for the same cart.

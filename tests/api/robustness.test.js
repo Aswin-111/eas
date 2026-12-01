@@ -56,18 +56,41 @@ describe("/sync-custmast with production-shaped rows", () => {
     expect(docs.map((d) => typeof d.Old_bal)).toEqual(["number", "number", "number", "number"]);
   });
 
-  // OPEN 3d-1: needs a decision — see critical_audit.md.
-  it.skip("3d-1 empty-string Old_bal is stored as a Number, not null", async () => {
-    const res = await api().post("/sync-custmast").set(billing()).send([{ comp_code: "C001", cust_code: "2010", cust_name: "Empty", Old_bal: "" }]);
+  // Decision 3d-1: "" / null → 0, a missing key keeps the stored value.
+  it("3d-1 empty-string and null Old_bal are stored as 0, never null", async () => {
+    const res = await api().post("/sync-custmast").set(billing()).send([
+      { comp_code: "C001", cust_code: "2010", cust_name: "Empty", Old_bal: "" },
+      { comp_code: "C001", cust_code: "2011", cust_name: "Null", Old_bal: null },
+    ]);
     expect(res.status).toBe(200);
-    const doc = await CustMast.collection.findOne({ cust_code: "2010" });
-    expect(typeof doc.Old_bal).toBe("number");
+    const docs = await CustMast.collection.find({ cust_code: { $in: ["2010", "2011"] } }).toArray();
+    expect(docs.map((d) => d.Old_bal)).toEqual([0, 0]);
   });
 
-  it("3d-5 an uncastable Old_bal ('1,200.00') answers 400, not 500", async () => {
+  it("3d-1 a missing Old_bal keeps the stored value; '' then sets 0", async () => {
+    await api().post("/sync-custmast").set(billing()).send([{ comp_code: "C001", cust_code: "2012", cust_name: "A", Old_bal: 55.5 }]);
+    await api().post("/sync-custmast").set(billing()).send([{ comp_code: "C001", cust_code: "2012", cust_name: "A renamed" }]);
+    let doc = await CustMast.collection.findOne({ cust_code: "2012" });
+    expect({ name: doc.cust_name, bal: doc.Old_bal }).toEqual({ name: "A renamed", bal: 55.5 });
+    await api().post("/sync-custmast").set(billing()).send([{ comp_code: "C001", cust_code: "2012", cust_name: "A renamed", Old_bal: "" }]);
+    doc = await CustMast.collection.findOne({ cust_code: "2012" });
+    expect(doc.Old_bal).toBe(0);
+  });
+
+  it("3d-1 thousands separators are stripped: '1,200.00' → 1200, '1,20,000' → 120000", async () => {
     const res = await api().post("/sync-custmast").set(billing()).send([
       { comp_code: "C001", cust_code: "2020", cust_name: "Ok", Old_bal: 10 },
       { comp_code: "C001", cust_code: "2021", cust_name: "Comma", Old_bal: "1,200.00" },
+      { comp_code: "C001", cust_code: "2022", cust_name: "Lakh", Old_bal: "1,20,000" },
+    ]);
+    expect(res.status).toBe(200);
+    const docs = await CustMast.collection.find({ cust_code: { $in: ["2020", "2021", "2022"] } }).sort({ cust_code: 1 }).toArray();
+    expect(docs.map((d) => d.Old_bal)).toEqual([10, 1200, 120000]);
+  });
+
+  it("3d-5 a truly non-numeric Old_bal ('abc') answers 400, not 500", async () => {
+    const res = await api().post("/sync-custmast").set(billing()).send([
+      { comp_code: "C001", cust_code: "2023", cust_name: "Bad", Old_bal: "abc" },
     ]);
     expect(res.status).toBe(400);
     expect(res.body.msg).toBe(res.body.message);

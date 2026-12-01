@@ -14,6 +14,9 @@ const connection = getWorkerConnection();
 import connectDB from "../config/db.js";
 import ItemMast from "../models/ItemMast.js";
 import { ITEM_SYNC_QUEUE, batchKey } from "../queues/itemSyncQueue.js";
+import { numericPaths, cleanNumericFields } from "../utils/numbers.js";
+
+const ITEM_NUMERIC = numericPaths(ItemMast);
 
 dotenv.config();
 
@@ -51,7 +54,7 @@ const worker = new Worker(
       return { chunk_index, skipped: true };
     }
 
-    const bulkOps = items.map((item) => ({
+    const bulkOps = items.map((raw) => cleanNumericFields(raw, ITEM_NUMERIC)).map((item) => ({
       updateOne: {
         filter: { comp_code: item.comp_code, item_code: item.item_code },
         update: { $set: item },
