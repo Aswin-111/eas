@@ -76,6 +76,7 @@ Branch `fix/critical-audit` in `backend/` and `ezbiz/`, created from local `main
 - **Backend deploy needed:** sync fixes, 400s, rounding, `trx_disc`, `/allcust` sort. MongoDB builds the new `comp_code_1_cust_name_1__id_1_ci` index at startup.
 - **New APK needed:** the qty-edit and blank-list fixes reach reps only through a new APK.
 - **Order:** the APK works with the old and new backend. Deploy the backend first, then roll out the APK.
+- **Puppeteer 25 (2026-12-02):** `npm audit --omit=dev` now reports 0 vulnerabilities. After `npm ci` on the server, run `npx puppeteer browsers install chrome-headless-shell` (npm blocks the automatic download). Then create one order and check the response header `X-Bill-Renderer: chrome`; until Chrome is installed, bills fall back to PDFKit. Verified locally: a real order against the local backend returned `X-Bill-Renderer: chrome` and a valid 1-page PDF.
 
 **Tests:**
 - backend `npm test` 407/407 (27 files); `npm run test:perf` 10/10.
