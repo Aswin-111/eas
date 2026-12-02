@@ -8,5 +8,15 @@ services:
     volumes:
       - mongodb_data:/data/db
 
+  # Item-sync queue for local testing. Port 6386 so it never clashes with
+  # other projects' Redis containers (6379, 6380, 6383 are taken here).
+  # No volume: only short-lived batch status.
+  redis:
+    image: redis:7-alpine
+    container_name: ezbiz_order_redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6386:6379"
+
 volumes:
   mongodb_data:
