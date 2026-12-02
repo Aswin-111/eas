@@ -270,6 +270,21 @@ describe("money and tax", () => {
     }
   });
 
+  it("unknown or missing gst_type is never treated as N: POST /bills → 409, no number taken", async () => {
+    await settings({ modules: ["O", "B"], prefix: "S-" }); // seeded gst_type "L" is not N/R/C
+    const res = await postBill();
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe("Company GST type not set — sync company settings first");
+    expect(res.body.msg).toBe(res.body.message);
+    await CompMast.updateOne({ comp_code: "C001" }, { $unset: { gst_type: 1 } });
+    expect((await postBill()).status).toBe(409);
+    expect(await BillTrxMast.countDocuments({})).toBe(0);
+    const login = await api().post("/login").send({ user_name: "rep1", user_password: TEST_PASSWORD, mac_address: DEVICE });
+    expect(login.body.company.gst_type).toBeNull();
+    await settings({ gst_type: "N" });
+    expect((await postBill()).body.bill.bill_seq).toBe(1);
+  });
+
   it("bad lines and payment are refused before a number is taken", async () => {
     await settings(BASE);
     expect((await postBill([line({ qty: -1 })])).status).toBe(400);

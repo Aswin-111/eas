@@ -198,6 +198,9 @@ export async function createBill({ comp_code, user_id, user_name, body, now = ne
   const money = computeOrder(validated.map((v) => v.line));
   const pay = readPayment(body?.payment);
   const settings = await getCompany(comp_code);
+  if (!["N", "R", "C"].includes(settings.gst_type)) {
+    throw new HttpError(409, "Company GST type not set — sync company settings first");
+  }
 
   // Customer snapshot and balance.
   const cust = customer && typeof customer === "object" ? customer : {};

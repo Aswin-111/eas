@@ -161,6 +161,13 @@ Send your own company's settings as one JSON object. The server only accepts you
 
 The bill number is `prefix + number + separator + year`, where the year is the financial year (1 April – 31 March, India time) as `YY-YY`. A bill number may be at most 16 characters.
 
+**When `bill_start_no` applies.** It applies in the financial year in which you save it:
+- Saved before that year's first bill: the first bill gets that number.
+- Saved after bills exist this year: it must be higher than the last bill number issued, and numbering jumps forward to it.
+- Saved in March for next year's bill book: it does not carry into April. Numbering still restarts at 1 (or continues, if `bill_restart_each_fy` is false). To start a new year at a given number, save it after 1 April, before that year's first bill.
+
+**`gst_type` must be set.** Until you send `gst_type` N, R or C, the app cannot save bills (`POST /bills` returns 409 "Company GST type not set — sync company settings first").
+
 ```
 POST /sync-compmast
 { "modules": ["O","B"], "gst_type": "R", "comp_gst_num": "27AAPFU0939F1ZV", "comp_name": "Shop",

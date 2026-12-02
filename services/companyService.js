@@ -27,7 +27,9 @@ export const billCounterId = (comp_code, fy) => `bill:${comp_code}:${fy}`;
 export function normaliseCompany(doc, comp_code) {
   const c = doc || {};
   const modules = Array.isArray(c.modules) && c.modules.length ? [...new Set(c.modules)] : ["O"];
-  const gst_type = ["R", "C", "N"].includes(c.gst_type) ? c.gst_type : "N";
+  // Unknown or missing GST type stays null (never assumed N): bills are
+  // refused until the billing software syncs real settings.
+  const gst_type = ["R", "C", "N"].includes(c.gst_type) ? c.gst_type : null;
   const state = gstinState(c.comp_gst_num);
   return {
     comp_code: c.comp_code ?? comp_code,
