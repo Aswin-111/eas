@@ -7,7 +7,7 @@ import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import { describe, it, expect } from "vitest";
-import { analyzeCopy, itemWidths, COMPOSITION_LINE } from "../../e2e/printer/checks.js";
+import { analyzeCopy, compareWithDb, itemWidths, COMPOSITION_LINE } from "../../e2e/printer/checks.js";
 import { decode, inferPaper, splitCopies } from "../../e2e/printer/escpos.js";
 import { processJob } from "../../e2e/printer/job.js";
 import { render } from "../../e2e/printer/render.js";
@@ -260,5 +260,32 @@ describe("server", () => {
       proc.kill();
       rmSync(out, { recursive: true, force: true });
     }
+  });
+});
+
+describe("fake printer: comparison with the saved bill", () => {
+  const fakeDb = (bills, prefix = "TEST-") => ({
+    collection: (name) => ({
+      findOne: async (q) => (name === "compmasts" ? { prefix } : bills.find((b) => b.bill_no === q.bill_no) || null),
+    }),
+  });
+  const result = (billNo, total = "200.01", type = "N") => ({ verdict: "PASS", checks: [], bill: { billNo, total, type } });
+
+  it("compares a bill of the company's series; a missing or different one fails", async () => {
+    const saved = [{ bill_no: "TEST-001/26-27", trx_total: 200.01, gst_type: "N" }];
+    const ok = result("TEST-001/26-27");
+    expect((await compareWithDb(ok, fakeDb(saved), "TEST01")).ok).toBe(true);
+    const wrong = result("TEST-001/26-27", "200.02");
+    expect((await compareWithDb(wrong, fakeDb(saved), "TEST01")).ok).toBe(false);
+    expect(wrong.verdict).toBe("FAIL");
+    const missing = result("TEST-009/26-27");
+    expect((await compareWithDb(missing, fakeDb(saved), "TEST01")).ok).toBe(false);
+  });
+
+  it("a Settings sample bill (number outside the series) is not compared and does not fail", async () => {
+    const sample = result("7/26-27");
+    const c = await compareWithDb(sample, fakeDb([]), "TEST01");
+    expect(c.ok).toBeNull();
+    expect(sample.verdict).toBe("PASS");
   });
 });

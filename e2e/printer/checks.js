@@ -205,6 +205,17 @@ export async function compareWithDb(result, db, comp) {
   const doc = await db.collection("billtrxmast").findOne({ comp_code: comp, bill_no: result.bill.billNo }, { projection: { trx_total: 1, gst_type: 1, total_paise: 1 } });
   const check = { name: "matches the saved bill", ok: false, detail: "" };
   if (!doc) {
+    // Settings' "Sample bill" prints fixed numbers (e.g. 7/26-27) that are
+    // not in the company's series: nothing to compare. A number in the
+    // company's series that is missing is a failure.
+    const company = await db.collection("compmasts").findOne({ comp_code: comp }, { projection: { prefix: 1 } });
+    const prefix = company?.prefix || "";
+    if (!prefix || !result.bill.billNo.startsWith(prefix)) {
+      check.ok = null;
+      check.detail = `sample bill ${result.bill.billNo}: not in ${comp}'s series (${prefix || "no prefix"}), not compared`;
+      result.checks.push(check);
+      return check;
+    }
     check.detail = `no bill ${result.bill.billNo} in ${comp}`;
   } else {
     const savedTotal = doc.total_paise != null ? rs(doc.total_paise) : Number(doc.trx_total).toFixed(2);
