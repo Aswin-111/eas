@@ -10,11 +10,16 @@ import deviceWhitelistController from "../controllers/deviceWhitelist.controller
 import { login, billingAdminLogin } from "../controllers/auth.controller.js";
 import { appGuard, billingRouteGuard } from "../middleware/billingGuard.js";
 import { loginLimiter } from "../middleware/loginLimiter.js";
+import { requireModule } from "../middleware/modules.js";
+import * as billController from "../controllers/bill.controller.js";
 
 // App (sales rep) routes: JWT + device whitelist + token-origin/tenant guard.
 const appAuth = [auth, appGuard];
 // Billing-software routes: JWT + comp_code + token-origin/tenant guard.
 const billing = [billingAuth, billingRouteGuard];
+// Module enforcement (docs/billing_mode_spec.md). No settings → orders only.
+const orders = requireModule("O");
+const bills = requireModule("B");
 
 router.get("/", (req, res) => {
   res.send("Welcome to the API");
@@ -28,16 +33,22 @@ router.post("/billing-admin-sec", loginLimiter, billingAdminLogin);
 router.get("/users", adminAuth, custController.getAllUsers);
 router.get("/allcust", appAuth, custController.getAllCust);
 router.post("/shopdetails", appAuth, custController.getAllShopDetails);
-router.post("/orders", appAuth, custController.orders);
+router.post("/orders", appAuth, orders, custController.orders);
 router.post("/create-customer", appAuth, custController.createCustomer);
-router.get("/order-reports", appAuth, custController.getOrderReports);
+router.get("/order-reports", appAuth, orders, custController.getOrderReports);
 router.get(
   "/orders/:ord_no",
   appAuth,
+  orders,
   custController.getOrderDetails
 );
-router.put("/orders/:ord_no", appAuth, custController.updateOrderDetails);
-router.delete("/orders/:ord_no", appAuth, custController.deleteOrder);
+router.put("/orders/:ord_no", appAuth, orders, custController.updateOrderDetails);
+router.delete("/orders/:ord_no", appAuth, orders, custController.deleteOrder);
+
+// ✅ Billing mode — app (reps). Bills are immutable: no PUT / DELETE.
+router.post("/bills", appAuth, bills, billController.postBill);
+router.get("/bills/:id", appAuth, bills, billController.getBill);
+router.get("/bill-reports", appAuth, bills, billController.getBillReports);
 
 router.post("/admin/whitelist-device", adminAuth, deviceWhitelistController.addWhitelistedDevice);
 router.get("/admin/whitelisted-devices", adminAuth, deviceWhitelistController.getWhitelistedDevices);
@@ -58,6 +69,8 @@ router.get("/sync-status/:batch_id", billing, custController.getSyncStatus);
 router.post("/sync-itemmast", billing, custController.syncItemMast);
 router.post("/sync-custmast", billing, custController.syncCustMast);
 router.post("/sync-usermast", adminAuth, custController.syncUserMast);
+router.post("/sync-compmast", billing, billController.syncCompMast);
+router.get("/company-settings", billing, billController.getCompanySettings);
 
 // ============================================================
 
@@ -73,6 +86,12 @@ router.post("/deleteitemmast",billing, custController.deleteItemMast);
 // ✅ VB6 Pull Endpoints (Mongo -> JSON)
 router.get("/pull-ordermast", billing, custController.pullOrderMast);
 router.get("/pull-ordertrxfile", billing, custController.pullOrderTrxfile);
+
+// ✅ Billing mode — billing software
+router.get("/pending-bills", billing, bills, billController.getPendingBills);
+router.get("/pull-billmast", billing, bills, billController.pullBillMast);
+router.get("/pull-billtrxfile", billing, bills, billController.pullBillTrxFile);
+router.post("/update-bill-status", billing, bills, billController.postUpdateBillStatus);
 
 
 router.post("/delete-all-custmast", billing, custController.deleteAllCustMast);

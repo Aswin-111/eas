@@ -20,6 +20,8 @@ import { enqueueItemSyncBatch, getBatchStatus } from "../queues/itemSyncQueue.js
 import * as orderService from "../services/orderService.js";
 import { toPaise, fromPaise } from "../utils/money.js";
 import { numericPaths, cleanNumericFields } from "../utils/numbers.js";
+import { getCompany as getCompanySettings } from "../services/companyService.js";
+import { displayBalance, displayStock, pendingBalances, pendingStock } from "../services/billService.js";
 
 // Error details only outside production (never a stack).
 const devError = (error) => (process.env.NODE_ENV === "production" ? {} : { error: error?.message });
@@ -252,9 +254,14 @@ const custController = {
         .lean();
 
       const areas = await CustMast.distinct("cust_area", query);
+      // Billing mode: balance including bills the billing software hasn't
+      // reflected yet (never written back to Old_bal).
+      const billing = (await getCompanySettings(String(comp_code).trim())).modules.includes("B");
+      const pending = billing ? await pendingBalances(String(comp_code).trim(), customers) : new Map();
 
       return res.status(200).json({
         users: customers.map((customer) => ({
+          display_balance: displayBalance(customer, pending.get(String(customer.cust_code))),
           cust_code: customer.cust_code,
           cust_name: customer.cust_name,
           cust_phone: customer.cust_phone || "N/A",
@@ -333,12 +340,17 @@ getAllShopDetails: async (req, res) => {
       ItemMast.countDocuments(query),
     ]);
 
+    // Billing mode: stock minus bills the billing software hasn't reflected
+    // yet (never written back to item_qty).
+    const billing = (await getCompanySettings(comp_code)).modules.includes("B");
+    const pending = billing ? await pendingStock(comp_code, shopDetails) : new Map();
+
     return res.status(200).json({
       total,
       page: pageNum,
       limit: limitNum,
       totalPages: Math.ceil(total / limitNum),
-      data: shopDetails,
+      data: shopDetails.map((item) => ({ ...item, display_stock: displayStock(item, pending.get(String(item.item_code))) })),
     });
   } catch (error) {
     console.error("getAllShopDetails error:", error);
@@ -1058,13 +1070,15 @@ getAllShopDetails: async (req, res) => {
       }
 
       // Match comp_code AND cust_code. Never $set _id (immutable → 500).
+      const syncedAt = new Date();
       const bulkOps = customers.map(({ _id, ...row }) => cleanNumericFields(row, CUST_NUMERIC)).map((cust) => ({
         updateOne: {
           filter: {
             comp_code: String(cust.comp_code),
             cust_code: String(cust.cust_code),
           },
-          update: { $set: cust },
+          // last_synced_at: bills imported after this aren't in Old_bal yet.
+          update: { $set: { ...cust, last_synced_at: syncedAt } },
           upsert: true,
         },
       }));

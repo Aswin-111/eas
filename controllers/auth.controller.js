@@ -12,6 +12,7 @@ import WhitelistedDevice from "../models/WhitelistedDevice.js";
 import { signToken } from "../middleware/token.js";
 import { sendError, sendServerError } from "../middleware/respond.js";
 import { credential, MAX_CREDENTIAL_LENGTH } from "../utils/credential.js";
+import { companyForApp, getCompany } from "../services/companyService.js";
 
 const INVALID_CREDENTIALS = "Invalid credentials";
 const AMBIGUOUS_LOGIN =
@@ -139,7 +140,9 @@ export const login = async (req, res) => {
     }
 
     const user = userPayload(allowed[0]);
-    return res.json({ token: signToken(user, "app"), user });
+    // Additive: modules and print details for billing mode (old APK ignores it).
+    const company = companyForApp(await getCompany(user.comp_code));
+    return res.json({ token: signToken(user, "app"), user, company });
   } catch (error) {
     return sendServerError(res, error, "Login", "Server error");
   }

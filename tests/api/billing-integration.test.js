@@ -336,7 +336,7 @@ describe("6. paging with limit=1 and limit=1000 over tied timestamps", () => {
   const BASE = Date.UTC(2026, 0, 1);
 
   async function seedTied() {
-    await seedCompany("C001");
+    // C001 is already seeded by beforeEach (comp_code is unique in CompMast).
     // ranks 0..59 share ONE timestamp; the rest come in tie groups of 7.
     const order = Array.from({ length: N }, (_, i) => (i * 97) % N); // _id order != time order
     const docs = order.map((r, i) => {

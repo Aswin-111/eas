@@ -4,6 +4,32 @@ Single source of truth for future work. All paths are relative to the project ro
 
 ---
 
+## 000. Billing mode, Stage 1: server (branch `feat/billing-mode`, 2026-12-02)
+
+Spec: `billing_mode_spec.md`. Billing-software contract: `BILLING_INTEGRATION.md` §7. Nothing below changes an existing response, except that the app `/login` gains `company`.
+
+- **Models:**
+  - `CompMast` gains `modules`, `bill_format`, `bill_fy_separator`, `bill_start_no`, `bill_restart_each_fy`, bank/UPI fields and `settings_updated_at`, plus a unique index on `comp_code`.
+  - New `BillTrxMast` (`billtrxmast`) and `BillTrxFile` (`billtrxfile`).
+  - Bill counters live in `Counter` as `bill:<comp>:<YY-YY>`.
+  - `CustMast` and `ItemMast` gain `last_synced_at`, set by `/sync-custmast` and the item-sync worker.
+- **Modules:**
+  - `middleware/modules.js` `requireModule`. App order routes (`/orders*`, `/order-reports`) need `O`; all bill routes need `B`. Otherwise 403.
+  - No settings → `["O"]`.
+  - The billing software's order routes are not module-gated.
+- **Services:**
+  - `services/companyService.js`: settings, validation, forward-only start number, next-number preview.
+  - `services/billService.js`: numbering, create (idempotent by `client_bill_id`; a failed save keeps its number as a cancelled placeholder), balance/stock, status.
+  - `utils/billing.js`: financial year (IST), bill number, GSTIN (with check character), tax summary, amount in words.
+- **Routes:**
+  - App: `POST /bills`, `GET /bills/:id`, `GET /bill-reports`.
+  - Billing software: `POST /sync-compmast`, `GET /company-settings`, `GET /pending-bills`, `GET /pull-billmast`, `GET /pull-billtrxfile`, `POST /update-bill-status`.
+  - There is no PUT/DELETE on bills.
+- **Display fields:**
+  - `/allcust` users gain `display_balance` and `/shopdetails` items gain `display_stock`.
+  - Bill-module companies only query bills (one indexed aggregate per page); others return the synced value.
+- **Script:** `scripts/set-company-settings.js`.
+
 ## 00. Changes on branch `fix/critical-audit` (2026-12-01)
 
 These override §0 and everything below. Findings are in `critical_audit.md`.

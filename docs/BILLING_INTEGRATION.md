@@ -136,3 +136,100 @@ Every error body has `message` and the same text in `msg`. Show `message`.
 | 409 | Stale order (`updated_at` differs) | `update-order-status` |
 | 429 | Too many failed logins; wait and retry | `/billing-admin-sec` |
 | 503 | Item sync queue temporarily unavailable. Stop and ask the user to sync again | `sync-itemmast` |
+
+## 7. Billing mode (bills made in the app)
+
+Full rules: `billing_mode_spec.md`. Everything below is new; the order endpoints above are unchanged.
+
+### 7.1 Company settings: `POST /sync-compmast`
+
+Send your own company's settings as one JSON object. The server only accepts your own company (`comp_code` in the body must be this installation's company, or left out). Fields you leave out keep their saved value.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `modules` | list | `["O"]` orders, `["B"]` bills, `["O","B"]` both. Not set → orders only |
+| `gst_type` | text | `R` regular (tax invoice), `C` composition (bill of supply), `N` not registered |
+| `comp_gst_num` | text | 15-character GSTIN; required and checked for `R` and `C`. Its first 2 digits are the state |
+| `comp_name`, `comp_address_one`, `comp_address_two`, `comp_phone`, `comp_email` | text | Printed on the bill |
+| `prefix` | text | Bill number prefix, e.g. `S-` (letters, digits, `-`, `/`) |
+| `bill_format` | text | Zero pattern for the number: `""` or `"0"` no padding, `"000"` → 001 |
+| `bill_fy_separator` | text | Between number and year, default `/` |
+| `bill_start_no` | number | Where numbering starts this year (to continue a bill book). After bills exist it may only jump forward. Re-sending the saved value changes nothing |
+| `bill_restart_each_fy` | true/false | Default `true`: numbering restarts at 1 every 1 April |
+| `bank_name`, `bank_acc_no`, `bank_ifsc`, `upi_id` | text | Printed on the bill |
+| `inv_msgs` | text | Terms printed on the bill |
+
+The bill number is `prefix + number + separator + year`, where the year is the financial year (1 April – 31 March, India time) as `YY-YY`. A bill number may be at most 16 characters.
+
+```
+POST /sync-compmast
+{ "modules": ["O","B"], "gst_type": "R", "comp_gst_num": "27AAPFU0939F1ZV", "comp_name": "Shop",
+  "prefix": "S-", "bill_format": "000", "bill_fy_separator": "/", "bill_start_no": 451 }
+
+200
+{ "message": "Company settings saved", "data": { "comp_code": "C001", "modules": ["O","B"], "gst_type": "R", "state_code": "27", … },
+  "next_bill_no": "S-451/26-27" }
+```
+
+`GET /company-settings` returns the same `data` and `next_bill_no` (a preview; no number is used).
+
+### 7.2 Importing bills
+
+| Endpoint | What it does |
+|---|---|
+| `GET /pending-bills` | Bills with status `N` (not imported yet): `{ message, count, data }` |
+| `GET /pull-billmast` | Bill headers with their lines in `items`. Paging exactly as the order pulls: `limit`, `last_id`, `updated_since` (send both from `next_last_id` / `next_updated_since`) |
+| `GET /pull-billtrxfile` | Bill lines with their header in `bill_mast`; same paging |
+| `POST /update-bill-status` | `{ bill_no, status_flag, updated_at? }`. `Y` = imported (we record `imported_at`), `N` = not imported, `C` = cancelled (optional `reason`). With `updated_at` (the bill's `updatedAt` from the pull) a changed bill returns 409 |
+
+Use our `bill_no` as your bill number. Reps can never edit or delete a bill; only you cancel one (`C`). A header with `placeholder: true` and status `C` is a number that was taken but whose bill could not be saved; it keeps the series without gaps and cannot change status. Save it as a cancelled bill.
+
+**Balances and stock stay yours.** We never write `Old_bal` or `item_qty`. The app shows `Old_bal` plus bills you haven't reflected yet, and stock minus them. After you import bills (`Y`), send `sync-custmast` / `sync-itemmast` as usual: from then on the app counts each bill once, in your figures.
+
+Bill header (main fields):
+
+| Field | Meaning |
+|---|---|
+| `bill_no`, `bill_seq`, `fin_year` | `S-451/26-27`, 451, `26-27` |
+| `bill_date`, `bill_time` | India time |
+| `status`, `imported_at` | `N` / `Y` / `C`; when you marked it `Y` |
+| `gst_type`, `company`, `customer`, `place_of_supply`, `inter_state` | Snapshots at bill time |
+| `trx_total` (= `trx_netamount`), `total_paise` | Bill total (rupees; exact paise) |
+| `tax_summary` | `R`: per rate `taxable`, `cgst`, `sgst` (or `igst` when inter-state). `C`/`N`: no rates |
+| `trx_disc` | Total of line discounts (information only, already inside the line amounts) |
+| `pay_mode`, `amount_received`, `balance_before`, `balance_after` | `CASH`/`UPI`/`CREDIT` |
+| `amount_in_words` | e.g. "Rupees Two Hundred Thirty Six Only" |
+| `user_code`, `user_name`, `client_bill_id` | Rep and the app's retry key |
+
+Bill lines have the order line fields (`item_code`, `item_name`, `item_qty`, `item_free`, `item_mrp`, `item_price` (rate without tax), `item_tax`, `item_disc`, `item_cess`, `item_netrate`, `item_uom`, `hsn_code`, `trx_total`) plus `taxable`, `tax_amount`, `bill_no`, `line_no`, `status`.
+
+```
+GET /pull-billmast?updated_since=2026-12-01T00:00:00.000Z&last_id=6750…a1&limit=1
+
+200
+{ "data": [{ "_id": "6750…b2", "comp_code": "C001", "bill_no": "S-451/26-27", "bill_seq": 451, "fin_year": "26-27",
+    "bill_date": "2026-12-02", "bill_time": "11:05:42", "status": "N", "imported_at": null, "gst_type": "R",
+    "customer": { "code": "1001", "name": "Cust", "gstin": "", "state_code": "27", "state_name": "Maharashtra" },
+    "trx_total": 236, "total_paise": 23600,
+    "tax_summary": { "kind": "CGST_SGST", "rates": [{ "rate": 18, "taxable": 200, "cgst": 18, "sgst": 18, … }], … },
+    "pay_mode": "UPI", "amount_received": 100, "balance_before": 500, "balance_after": 636,
+    "amount_in_words": "Rupees Two Hundred Thirty Six Only", "updatedAt": "2026-12-02T05:35:42.120Z", …,
+    "items": [{ "line_no": 1, "item_code": "I1", "item_qty": 2, "item_free": 1, "item_price": 100, "item_tax": 18, "trx_total": 236, … }] }],
+  "next_last_id": "6750…b2", "next_updated_since": "2026-12-02T05:35:42.120Z", "count": 1 }
+
+POST /update-bill-status
+{ "bill_no": "S-451/26-27", "status_flag": "Y", "updated_at": "2026-12-02T05:35:42.120Z" }
+
+200
+{ "message": "Bill status updated successfully",
+  "data": { "bill_no": "S-451/26-27", "new_status": "Y", "imported_at": "2026-12-02T06:00:00.000Z", "updatedAt": "…" } }
+```
+
+### 7.3 Errors (billing mode)
+
+| Status | When |
+|---|---|
+| 400 | Invalid settings (`gst_type`, `modules`, prefix/separator characters, GSTIN, `bill_start_no` going backwards or below 1, next bill number over 16 characters); invalid status or `last_id`/`updated_since`/`updated_at` |
+| 403 | Billing is not enabled for this company (`modules` without `B`), or another company's settings |
+| 404 | Bill not found for this company |
+| 409 | Stale bill (`updated_at` differs); the bill is a placeholder |

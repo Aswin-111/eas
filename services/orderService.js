@@ -36,7 +36,7 @@ const numOr = (v, fallback = 0) => {
 const isDupKey = (err) => err && (err.code === 11000 || err?.writeErrors?.some?.((e) => e.code === 11000));
 const dupOn = (err, field) => isDupKey(err) && JSON.stringify(err.keyPattern || err.keyValue || err.message || "").includes(field);
 
-function validateLines(rawLines, fallbacks = []) {
+export function validateLines(rawLines, fallbacks = []) {
   if (!Array.isArray(rawLines) || rawLines.length === 0) {
     throw new HttpError(400, "At least one item is required");
   }

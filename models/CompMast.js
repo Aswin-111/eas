@@ -1,5 +1,10 @@
 import mongoose from "mongoose";
 
+// Original fields keep their names and types. Billing-mode settings
+// (billing_mode_spec.md) are optional; a company without `modules` behaves
+// like today (orders only). Settings are written by POST /sync-compmast and
+// scripts/set-company-settings.js through findOneAndUpdate (upsert), so
+// partial records are expected.
 const CompMastSchema = new mongoose.Schema({
   comp_code: { type: String, required: true },
   comp_name: { type: String, required: true },
@@ -16,6 +21,19 @@ const CompMastSchema = new mongoose.Schema({
   inv_msgs: { type: String, required: true },
   fin_year: { type: String, required: true },
 
+  // ---- billing mode ----
+  modules: { type: [String], default: undefined }, // ["O"], ["B"], ["O","B"]
+  bill_format: { type: String }, // zero pattern: "", "0", "00", "000", …
+  bill_fy_separator: { type: String },
+  bill_start_no: { type: Number },
+  bill_restart_each_fy: { type: Boolean },
+  bank_name: { type: String },
+  bank_acc_no: { type: String },
+  bank_ifsc: { type: String },
+  upi_id: { type: String },
+  settings_updated_at: { type: Date },
 });
 
-export default mongoose.model("CompMast", CompMastSchema);
+CompMastSchema.index({ comp_code: 1 }, { unique: true });
+
+export default mongoose.models.CompMast || mongoose.model("CompMast", CompMastSchema);

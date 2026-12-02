@@ -59,10 +59,11 @@ const worker = new Worker(
       return { chunk_index, skipped: true };
     }
 
+    const syncedAt = new Date();
     const bulkOps = items.map((raw) => cleanNumericFields(raw, ITEM_NUMERIC)).map((item) => ({
       updateOne: {
         filter: { comp_code: item.comp_code, item_code: item.item_code },
-        update: { $set: item },
+        update: { $set: { ...item, last_synced_at: syncedAt } },
         upsert: true,
       },
     }));

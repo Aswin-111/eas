@@ -91,6 +91,8 @@ const itemMastMongoSchema = new mongoose.Schema(
       default: "",
       trim: true,
     },
+    // Set by the item-sync worker: bills imported after this are not yet in item_qty.
+    last_synced_at: { type: Date },
   },
   {
     timestamps: true,

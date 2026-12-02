@@ -76,7 +76,8 @@ describe("token src claim and byte-compatible login responses", () => {
     await seedTenant("C001");
     const res = await api().post("/login").send({ user_name: "rep1", user_password: TEST_PASSWORD, mac_address: DEVICE });
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body)).toEqual(["token", "user"]);
+    // billing_mode_spec.md: the login response gains a `company` object (additive).
+    expect(Object.keys(res.body)).toEqual(["token", "user", "company"]);
     expect(res.body.user).toEqual({ role: "user", comp_code: "C001", user_id: "U1", user_name: "rep1", user_type: "S" });
     const decoded = jwt.decode(res.body.token);
     expect(decoded.src).toBe("app");

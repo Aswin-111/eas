@@ -12,6 +12,8 @@ const custMastSchema = new mongoose.Schema(
     cust_type: { type: String, default: "R" },
     cust_gst: { type: String },
     Old_bal: { type: Number },
+    // Set by /sync-custmast: bills imported after this are not yet in Old_bal.
+    last_synced_at: { type: Date },
   },
   {
     timestamps: true,
