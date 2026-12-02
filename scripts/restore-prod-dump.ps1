@@ -46,8 +46,12 @@ $restoreArgs = @('exec', $cid, 'mongorestore', '--drop', '--nsInclude', 'ezbiz.*
 if ($gzip) { $restoreArgs += '--gzip' }
 $restoreArgs += $stage
 Write-Host "Restoring into the local container $name (127.0.0.1:27018), database ezbiz ..."
-& docker @restoreArgs
+# mongorestore logs to stderr; with -ErrorAction Stop that becomes a
+# terminating error as soon as the output is redirected (e.g. to a log).
+$ErrorActionPreference = 'Continue'
+& docker @restoreArgs 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
 docker exec $cid rm -rf $stage | Out-Null
 if ($code -ne 0) { throw "mongorestore failed (exit $code)." }
 Write-Host "Done. Point the backend at mongodb://127.0.0.1:27018/ezbiz"

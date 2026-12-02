@@ -77,6 +77,31 @@ describe("create-test-company", () => {
     expect(await snapshotExcept("TEST01")).toEqual(before);
   });
 
+  it("--items/--customers all copy everything; --skip-masters keeps them; --password-env reads the env", async () => {
+    const before = await snapshotExcept("TEST01");
+    process.env.E2E_TEST_PW = "env-pass-123";
+    const r = await createTestCompany({ ...OPTS, items: "all", customers: "all", password: undefined, "password-env": "E2E_TEST_PW" });
+    expect(r).toMatchObject({ items: 5, customers: 4 });
+    const user = await UserMast.findOne({ comp_code: "TEST01", user_id: "TESTBILL" }).lean();
+    expect(await bcrypt.compare("env-pass-123", user.user_password)).toBe(true);
+    await ItemMast.updateOne({ comp_code: "TEST01" }, { $set: { item_qty: 777 } });
+    const r2 = await createTestCompany({ ...OPTS, user: "TESTAPI", "skip-masters": true, items: "1", device: "api-dev" });
+    expect(r2).toMatchObject({ items: 5, customers: 4, user: "TESTAPI" });
+    expect(await ItemMast.countDocuments({ comp_code: "TEST01", item_qty: 777 })).toBe(1);
+    expect(await UserMast.countDocuments({ comp_code: "TEST01" })).toBe(2);
+    await expect(createTestCompany({ ...OPTS, password: undefined, "password-env": "E2E_UNSET_PW" })).rejects.toThrow(/password/);
+    expect((await createTestCompany({ ...OPTS, items: "0" })).items).toBe(0);
+    delete process.env.E2E_TEST_PW;
+    expect(await snapshotExcept("TEST01")).toEqual(before);
+  });
+
+  it("--gst none saves the settings without a GST type (bills then get 409)", async () => {
+    await createTestCompany({ ...OPTS, gst: "none" });
+    const c = await CompMast.findOne({ comp_code: "TEST01" }).lean();
+    expect(c.gst_type ?? null).toBeNull();
+    expect(c.modules).toEqual(["O", "B"]);
+  });
+
   it("remove deletes everything for TEST01 only", async () => {
     await createTestCompany(OPTS);
     await OrdMast.collection.insertOne({ comp_code: "TEST01", ord_no: 1 });

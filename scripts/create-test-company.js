@@ -4,6 +4,13 @@
 //     --user TESTBILL --password <pw> --device <device id> --gst N --modules O,B \
 //     --prefix TEST- --format 000 [--gstin 27AAPFU0939F1ZV] [--force]
 //
+//   --items all / --customers all   copy every item / customer of --from
+//   --password-env NAME             read the password from that environment
+//                                   variable instead of the command line
+//   --gst none                      save the settings without a GST type
+//   --skip-masters                  keep TEST01's items and customers as they
+//                                   are (add a user or device, change settings)
+//
 //   node scripts/create-test-company.js --remove --to TEST01 [--force]
 //
 // Only ever writes documents whose comp_code is the --to company. Works
@@ -27,7 +34,7 @@ import { saveCompanySettings } from "../services/companyService.js";
 
 dotenv.config();
 
-const BOOLEAN_FLAGS = new Set(["remove", "force"]);
+const BOOLEAN_FLAGS = new Set(["remove", "force", "skip-masters"]);
 const CODE = /^[A-Za-z0-9_-]{1,20}$/;
 const markerId = (comp) => `testco:${comp}`;
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -92,32 +99,40 @@ export async function createTestCompany(opts, now = new Date()) {
   checkTo(to);
   if (!from) throw new Error("--from <comp_code> is required (the company to copy items and customers from)");
   if (from === to) throw new Error("--from and --to must be different companies");
-  if (!opts.user || !opts.password) throw new Error("--user and --password are required");
+  const password = opts["password-env"] ? process.env[opts["password-env"]] : opts.password;
+  if (!opts.user || !password) throw new Error("--user and --password (or --password-env) are required");
   if ((await hasRealData(to)) && !opts.force) {
     throw new Error(`Company ${to} already has data that this script did not create. Use another --to, or --force if you are sure.`);
   }
-  const nItems = Math.max(0, Number(opts.items ?? 300) | 0);
-  const nCust = Math.max(0, Number(opts.customers ?? 30) | 0);
+  const count = (v, dflt) => (String(v ?? "").toLowerCase() === "all" ? 0 : Math.max(0, Number(v ?? dflt) | 0) || -1);
+  const nItems = count(opts.items, 300); // 0 = all, -1 = none
+  const nCust = count(opts.customers, 30);
 
   await Counter.updateOne({ _id: markerId(to) }, { $set: { seq: 1 } }, { upsert: true });
 
-  // Items and customers: replaced on every run (only --to's documents).
-  await ItemMast.deleteMany({ comp_code: to });
-  await CustMast.deleteMany({ comp_code: to });
-  const items = await ItemMast.find({ comp_code: from }).sort({ item_name: 1 }).limit(nItems).lean();
-  if (items.length) await ItemMast.insertMany(items.map((i) => ({ ...strip(i), comp_code: to, last_synced_at: now })));
-  const customers = await CustMast.find({ comp_code: from }).sort({ cust_name: 1 }).limit(nCust).lean();
-  if (customers.length) {
-    await CustMast.collection.insertMany(
-      customers.map((c) => ({ ...strip(c), comp_code: to, Old_bal: 0, last_synced_at: now, createdAt: now, updatedAt: now }))
-    );
+  // Items and customers: replaced on every run (only --to's documents),
+  // unless --skip-masters.
+  const pick = (Model, n, sort) => (n < 0 ? [] : Model.find({ comp_code: from }).sort(sort).limit(n).lean());
+  let items = [];
+  let customers = [];
+  if (!opts["skip-masters"]) {
+    await ItemMast.deleteMany({ comp_code: to });
+    await CustMast.deleteMany({ comp_code: to });
+    items = await pick(ItemMast, nItems, { item_name: 1 });
+    if (items.length) await ItemMast.insertMany(items.map((i) => ({ ...strip(i), comp_code: to, last_synced_at: now })));
+    customers = await pick(CustMast, nCust, { cust_name: 1 });
+    if (customers.length) {
+      await CustMast.collection.insertMany(
+        customers.map((c) => ({ ...strip(c), comp_code: to, Old_bal: 0, last_synced_at: now, createdAt: now, updatedAt: now }))
+      );
+    }
   }
 
   // The rep (bcrypt hash; the password is never printed or stored in clear).
   const user_id = String(opts.user).trim();
   await UserMast.updateOne(
     { comp_code: to, user_id },
-    { $set: { user_name: user_id, user_password: await bcrypt.hash(String(opts.password), 10), user_type: "S" } },
+    { $set: { user_name: user_id, user_password: await bcrypt.hash(String(password), 10), user_type: "S" } },
     { upsert: true }
   );
   if (opts.device) {
@@ -135,7 +150,8 @@ export async function createTestCompany(opts, now = new Date()) {
     comp_address_one: src.comp_address_one ?? "Test address",
     comp_address_two: src.comp_address_two ?? "",
     comp_phone: src.comp_phone ?? "",
-    gst_type: String(opts.gst || "N").toUpperCase(),
+    // --gst none: no GST type yet (bills are refused with 409 until it is synced).
+    ...(String(opts.gst).toLowerCase() === "none" ? {} : { gst_type: String(opts.gst || "N").toUpperCase() }),
     modules: opts.modules || "O,B",
     prefix: opts.prefix ?? "TEST-",
     bill_format: opts.format ?? "000",
@@ -143,7 +159,11 @@ export async function createTestCompany(opts, now = new Date()) {
     ...(opts.gstin ? { comp_gst_num: opts.gstin } : {}),
   };
   const { next_bill_no } = await saveCompanySettings(to, settings, now);
-  return { to, from, items: items.length, customers: customers.length, user: user_id, device: !!opts.device, next_bill_no };
+  return {
+    to, from, user: user_id, device: !!opts.device, next_bill_no,
+    items: opts["skip-masters"] ? await ItemMast.countDocuments({ comp_code: to }) : items.length,
+    customers: opts["skip-masters"] ? await CustMast.countDocuments({ comp_code: to }) : customers.length,
+  };
 }
 
 /** Deletes everything for --to (only --to). Needs an open mongoose connection. */
