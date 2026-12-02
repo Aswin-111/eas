@@ -289,9 +289,11 @@ try {
       $title = @{ N = 'BILL'; R = 'TAX INVOICE'; C = 'BILL OF SUPPLY' }[$gst]
       if (-not $pdftotext) { $pdfChecks += [ordered]@{ file = $pdf.Name; ok = $false; detail = 'pdftotext not found' }; continue }
       $text = (& $pdftotext -layout $pdf.FullName - 2>$null | Out-String)
-      $ok = ($text -match [regex]::Escape($title)) -and ($text -match 'TEST-\d{3}/\d\d-\d\d') -and ($text -match ([string][char]0x20B9 + '|Rs'))
-      if ($gst -eq 'C') { $ok = $ok -and ($text -match '(?i)composition') }
-      if ($gst -eq 'R') { $ok = $ok -and ($text -match 'CGST|IGST') }
+      # Heading, a bill number of the series and the TOTAL line with an amount.
+      $ok = ($text -cmatch "(?m)^\s*$([regex]::Escape($title))\s*$") -and ($text -match 'TEST-\d{3}/\d\d-\d\d') -and ($text -cmatch '(?m)^TOTAL\s+\S*\d+\.\d\d')
+      if ($gst -eq 'C') { $ok = $ok -and ($text -match '(?i)composition') -and ($text -cnotmatch 'CGST|SGST|IGST') }
+      if ($gst -eq 'R') { $ok = $ok -and ($text -cmatch 'CGST') -and ($text -cmatch 'SGST') }
+      if ($gst -eq 'N') { $ok = $ok -and ($text -cnotmatch 'GSTIN|CGST|SGST|IGST') }
       $pdfChecks += [ordered]@{ file = $pdf.Name; ok = $ok; heading = $title }
     }
     $results.pdfs = $pdfChecks
