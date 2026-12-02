@@ -14,6 +14,9 @@
   "author": "",
   "license": "ISC",
   "description": "",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "bullmq": "^5.79.2",

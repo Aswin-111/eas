@@ -8,6 +8,41 @@
 - `TESTING.md`: how to run the tests.
 - `order_app_audit.md` §0: what changed in the system map.
 
+## Final status before the release (2026-12-02)
+
+Everything below is on `main` in each repo; nothing is pushed or deployed. Release steps: `RELEASE.md`. Billing developer: `BILLING_INTEGRATION.md`.
+
+**Merged and released together:**
+
+| Repo | Commits |
+|---|---|
+| backend | edit-amount audit, critical audit (up to `2df04ae`, what production runs now), billing mode `1312b43` `ba39b6b` `f7d67ae` `0e2866f` `8001803`, local E2E `0b88c54`, `HOST` `74dc602`, puppeteer 25 `2517ac7`, release readiness (ensure-indexes, compat tests, docs) |
+| ezbiz 1.2.0+3 | critical audit `4021fc2` `f690b89` `55f96f2` `6d598e4`, billing app `1034b2e` `a260d0a` `d62576f`, printing `e5a9abc`, stock wholesale `f74b034`, permission decision tested |
+| whitelist_admin 1.1.0+2 | earlier fixes `370dbd2` `a61d6bf` `b845090`, findings 3c-17 to 3c-21 `52c7a08` |
+
+**Findings:**
+
+| Finding | Status |
+|---|---|
+| Edit-amount bug (M1–M12, A1), security S1–S14, P2/P3 (§1–§2) | **Fixed** (run 1) |
+| Re-open removes tax again (§3 item 1, 3a-1); edit screen double tax (3a-2) | **Fixed** (`300c8f5`, `fc98af2`), released to reps with APK 1.2.0 |
+| Cess, `price_inc` / `gst_type` (§3 items 2–3), rounding (§3 item 4) | **Kept** as owner decisions: cess not charged, prices treated as tax-inclusive, cart rounding kept |
+| Review findings: 19 fixed; RM5 (N/Y only) superseded by status C `14b9b93`; RA9 (own-company deletes) | **Fixed** / **kept by design** |
+| Critical audit (`critical_audit.md`): blank rows, 3a-3/4/6, 3b-1…4, 3c-1…15, 3d-1…8 | **Fixed** (see §000) |
+| 3c-17 to 3c-21 (admin app) | **Fixed** `52c7a08` |
+| Stock screen wholesale on re-opened lines | **Fixed** `f74b034` (that cart is still unreachable, 3a-5) |
+| npm audit: 10 highs from puppeteer 24 | **Fixed** `2517ac7` (0 vulnerabilities) |
+| Port 8080 reachable directly | **Fixed** by `HOST` `74dc602`; set on the server only after the RELEASE.md step 3 pre-check |
+| 3a-5 stock-screen cart (dead code), 3c-6 three screens on raw `http` (they have timeouts), 3d-6 Redis reconnect log noise, `trx_disc` left on orders edited before the release (question for the billing developer) | **Open** (low) |
+| Debug-key release signing, `com.example.*` ids, root `creds.txt`, secrets in git history | **Open, owner's call**: unchanged by instruction (ids and signing must stay for in-place updates) |
+| BLE printers | **Not done**: Bluetooth Classic and Wi-Fi/LAN only |
+
+**Release facts:**
+- **Node:** ≥ 22.12.0 (puppeteer 25); `package.json` `engines`.
+- **New env variable:** `HOST` only (default `0.0.0.0`).
+- **Indexes:** Mongoose builds missing ones at startup (autoIndex is on) but doesn't report failures. Run `scripts/ensure-indexes.js` (idempotent, never drops) as RELEASE.md step 2.
+- **Old database:** a database without billing collections or settings starts, orders work, and bills return 403 (no module B), then 409 (GST type missing) (`tests/api/release-compat.test.js`).
+
 ## 000. Critical-bug audit (fourth run, 2026-12-01)
 
 Branch `fix/critical-audit` in `backend/` and `ezbiz/`, created from local `main`. `whitelist_admin/` is unchanged. The full findings table is in `critical_audit.md`; evidence and failing tests are in `critical_audit_3a.md` to `critical_audit_3d.md`.

@@ -4,6 +4,19 @@ For the developer of the billing program. Everything here is optional and backwa
 
 All requests send `Authorization: Bearer <token>` except login. Base URL as today.
 
+## 0. Order of calls
+
+On every **Sync** click:
+
+1. **Log in:** `POST /billing-admin-sec` with `comp_code` (§1). On any 401 later, log in again once and retry.
+2. **Company settings:** `POST /sync-compmast` (§7.1). This also switches a company to bills (`modules` with `B`).
+3. **Masters:** `POST /sync-custmast`, then `POST /sync-itemmast`, then poll `GET /sync-status/:batch_id` until it finishes (§5).
+4. **Orders:** `GET /pull-ordermast` or `GET /pull-ordertrxfile`, paging with `last_id` and `updated_since` (§3), optionally `?extended=1` (§4). When the operator bills an order: `POST /update-order-status` with `Y` and `updated_at` (§2).
+5. **Bills (module B):** `GET /pull-billmast` / `GET /pull-billtrxfile` (§7.2). Save each bill under our `bill_no`, then `POST /update-bill-status` with `Y`. Use `C` when the superadmin cancels one.
+6. **Masters again:** after importing bills, send the updated customer balances and item stock (`sync-custmast` / `sync-itemmast`). From then on the app counts each bill once, inside your figures (§7.2).
+
+**How a company gets bills (module B):** send `"modules": ["O","B"]` (orders and bills) or `["B"]` (bills only) in `POST /sync-compmast`, together with `gst_type` (N, R or C; R and C also need `comp_gst_num`). Reps see the **New Bill** button after their next login. Without `modules` a company has orders only, as today.
+
 ## 1. Login: `POST /billing-admin-sec`
 
 Send this installation's `comp_code` with the username and password. Only users of that company are checked, so a username that exists in two companies logs in to the right one. Without `comp_code` the server uses the first matching user, as before.
@@ -119,9 +132,30 @@ GET /pull-ordertrxfile?updated_since=2026-11-26T09:00:00.000Z&last_id=674562a1c3
 }
 ```
 
-## 5. Wholesale rate in item sync
+## 5. Masters: customers and items
 
-`POST /sync-itemmast` (unchanged). The app shows each item's **`item_price2`** as the read-only "Wholesale" rate, next to MRP (`item_mrp`) and the retail rate (`item_price1`). Wholesale customers (`cust_type` `W`) are charged `item_price2` when it is above 0. Send it in every item row; `0` or missing shows "—" in the app.
+**`POST /sync-custmast`**: a JSON array of customers. Each row needs `comp_code` (your own) and `cust_code`; other fields are optional (`cust_name`, `cust_address`, `cust_phone`, `cust_area`, `cust_type` R/W, `cust_gst`, `Old_bal`).
+- Response: `200 { message, details: { matched, modified, upserted } }`.
+- A value of the wrong type (e.g. `Old_bal: "abc"`) returns 400, and nothing is written.
+
+**`POST /sync-itemmast`**: a JSON array of items. Each row needs `comp_code` and `item_code`; other fields are optional (`item_name`, `item_qty`, `item_price1` … `item_price5`, `item_mrp`, `item_tax`, `item_disc`, `item_cess`, `item_uom`, `hsn_code`, …).
+- The rows are queued, and a worker saves them in chunks of 400.
+- Response: `202 { message, batch_id, details: { received, queued, invalid, total_chunks }, status_url }`.
+- If the same `item_code` appears twice, the last row wins.
+
+**`GET /sync-status/:batch_id`**: `{ batch_id, status, total_chunks, completed_chunks, failed_chunks, progress_pct, total_items, matched, modified, upserted, errors, created_at, updated_at }`.
+- `status` moves from `queued` to `processing` to `completed`.
+- `completed_with_errors` means some rows or chunks failed. `errors` lists them; fix those rows and sync again.
+
+**Number fields in both syncs:**
+- A field you leave out keeps its saved value.
+- An empty string or `null` means "no value" and is saved as 0.
+- Thousands separators are accepted: `"1,200.00"` becomes 1200 and `"1,20,000"` becomes 120000.
+- Anything else that is not a number (e.g. `"12,50"`, `"₹45"`) is refused: a 400 for customers, an entry in `errors` for items.
+
+**503 on `sync-itemmast`:** the queue is briefly unavailable. Nothing was queued; stop and ask the user to sync again (re-sending is safe, rows are upserts).
+
+**Wholesale rate:** The app shows each item's **`item_price2`** as the read-only "Wholesale" rate, next to MRP (`item_mrp`) and the retail rate (`item_price1`). Wholesale customers (`cust_type` `W`) are charged `item_price2` when it is above 0. Send it in every item row; `0` or missing shows "—" in the app.
 
 ## 6. Errors
 

@@ -4,6 +4,16 @@ Single source of truth for future work. All paths are relative to the project ro
 
 ---
 
+## 0000. Release state (2026-12-02)
+
+- **On `main`:** all work is merged in backend, ezbiz (1.2.0+3) and whitelist_admin (1.1.0+2). The status of every finding is in `fix_report.md` → "Final status before the release".
+- **Billing mode Stages 2–3 (app):** `lib/billing/` (company, bill submitter, payment sheet, `BillDocument`, PDF) and `lib/printing/` (ESC/POS, text layout, image raster, Bluetooth Classic and TCP 9100 transports, test prints).
+- **Backend additions:**
+  - `config/listen.js` (`HOST`);
+  - `scripts/create-test-company.js`, `scripts/ensure-indexes.js`, `scripts/restore-prod-dump.ps1`;
+  - Redis service in `docker-compose.yml` (127.0.0.1:6386, local only).
+- **Release:** `RELEASE.md`. Local end-to-end test: `LOCAL_E2E.md`. Node ≥ 22.12.0.
+
 ## 000. Billing mode, Stage 1: server (branch `feat/billing-mode`, 2026-12-02)
 
 Spec: `billing_mode_spec.md`. Billing-software contract: `BILLING_INTEGRATION.md` §7. Nothing below changes an existing response, except that the app `/login` gains `company`.
