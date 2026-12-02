@@ -42,3 +42,15 @@
 
 ### What a printed bill shows (Stages 2–3 lay it out)
 Logo (set by the rep on the device) · company name, address, phone · GSTIN (R and C) · title: R "TAX INVOICE", C "BILL OF SUPPLY" with "composition taxable person, not eligible to collect tax on supplies" at the top, N "BILL" · bill no, date and time · customer name, address, GSTIN if any · place of supply (R) · lines: item, HSN (R), qty + free, rate, disc %, amount · totals · R: tax summary by rate at the bottom · amount in words · payment mode and amount received · old balance, this bill, received, new balance · bank/UPI details · terms · "Authorised Signatory". Any number of copies, no "Duplicate" heading. Before saving, the app warns that a bill can't be edited afterwards.
+
+## Clarifications (Stage 2, 2026-12-02)
+
+- **Unknown GST type:** a company whose `gst_type` is not N, R or C cannot save bills. `POST /bills` returns 409 "Company GST type not set — sync company settings first". The login `company.gst_type` is then `null`.
+- **`bill_start_no`:** applies in the financial year in which it is saved (see `BILLING_INTEGRATION.md` §7.1).
+- **Home buttons:** the New Order / New Bill buttons appear only when the company has `B`. A company with `["O"]` (or a login response without `company`) sees Home exactly as before, and tapping a customer starts an order.
+- **Bill lines on the printout:**
+  - R: rate without tax and the taxable amount per line, then Taxable value, CGST + SGST (or IGST) and Total. The per-rate tax summary follows.
+  - C and N: the tax-inclusive rate and the line total per line, then Total.
+  - Totals are identical in all three.
+- **Payment step:** the old balance shown is `display_balance` (or the synced balance when absent). New balance = old balance + this bill − received, in exact paise, as the server computes it.
+
