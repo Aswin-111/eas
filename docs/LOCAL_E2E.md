@@ -31,6 +31,7 @@ Both are bound to 127.0.0.1, so only the backend (not the phone) talks to them.
 | `REDIS_URL` | `redis://127.0.0.1:6386` |
 | `JWT_SECRET` | Any local value of 16+ characters. Your `.env` already has one. To make a new one: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Never reuse the production secret |
 | `PORT` | `8080` (default) |
+| `HOST` | leave unset: the default `0.0.0.0` listens on all interfaces, so the phone can reach it. Production behind nginx sets `127.0.0.1` |
 | `BILLING_GUARD` | `log` (default) |
 | `NODE_ENV` | leave unset (detailed errors locally) |
 
@@ -72,7 +73,7 @@ $env:REDIS_URL = "redis://127.0.0.1:6386"
 npm run dev
 ```
 
-Expect `Server is running on port 8080` and `MongoDB connected`. The server listens on all interfaces, so the phone can reach `http://<laptop IP>:8080`.
+Expect `Server is running on 0.0.0.0:8080` and `MongoDB connected`. The server listens on all interfaces (`HOST` unset), so the phone can reach `http://<laptop IP>:8080`.
 
 - Another project's container (`cdl-local-nginx-1`) also maps port 8080. Keep it stopped, or set `$env:PORT = "8081"` and use 8081 everywhere below.
 - **Item sync (optional):** in a second window with the same `$env:` lines, run `node workers/itemSyncWorker.js`.
