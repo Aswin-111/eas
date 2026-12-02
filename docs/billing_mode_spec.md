@@ -54,3 +54,12 @@ Logo (set by the rep on the device) · company name, address, phone · GSTIN (R 
   - Totals are identical in all three.
 - **Payment step:** the old balance shown is `display_balance` (or the synced balance when absent). New balance = old balance + this bill − received, in exact paise, as the server computes it.
 
+## Clarifications (Stage 3, 2026-12-02)
+
+- **Printing, text mode:** printer fonts only.
+  - "₹" prints as "Rs.". Accented Latin letters lose their accents, and typographic quotes and dashes become ASCII.
+  - Any other non-ASCII line (e.g. a Malayalam shop name) is **printed as a small image of that line**, not transliterated.
+  - Image mode prints the whole bill as a picture from the same bill document.
+- **Print button:** without a configured printer, Print opens the printer settings. With one, it asks for copies (1–5, default 1). Every copy is identical, with no "Duplicate" heading.
+- **Connections:** Bluetooth Classic (SPP, printers already paired in Android settings) and Wi-Fi/LAN (raw TCP, default port 9100). Bluetooth Low Energy is not supported.
+
