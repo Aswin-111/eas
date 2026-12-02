@@ -7,7 +7,8 @@
     "add": "node ./models/addcustdata.js",
     "test": "vitest run",
     "test:perf": "vitest run --config vitest.perf.config.js",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "e2e": "vitest run --config e2e/vitest.e2e.config.js"
   },
   "type": "module",
   "keywords": [],
