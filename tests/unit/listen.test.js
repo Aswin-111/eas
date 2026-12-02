@@ -21,6 +21,13 @@ describe("HOST / PORT listen address", () => {
     await close(all);
   });
 
+  it("keeps idle connections longer than clients do (Dart HttpClient: 15 s)", async () => {
+    const server = await startServer(express(), { HOST: "127.0.0.1", PORT: "0" });
+    expect(server.keepAliveTimeout).toBeGreaterThan(15_000);
+    expect(server.headersTimeout).toBeGreaterThan(server.keepAliveTimeout);
+    await close(server);
+  });
+
   it("a host that can't be bound rejects instead of hanging", async () => {
     await expect(startServer(express(), { HOST: "203.0.113.1", PORT: "0" })).rejects.toThrow();
   });
