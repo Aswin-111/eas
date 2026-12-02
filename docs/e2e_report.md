@@ -2,6 +2,21 @@
 
 What was built, what ran against the production dump of 2026-12-01, and what still needs a person.
 
+## Status: green
+
+The full run `run-20261202-212928` passed every part:
+
+| Part | Result |
+|---|---|
+| API suite | 16/16 |
+| Phone, main phase (gst N) | 48/48 checks |
+| Phone, R phase | 25/25 checks |
+| Phone, C phase | 25/25 checks |
+| Bill PDFs | 6/6 |
+| Fake printer | 14/14 jobs |
+
+It took 9 minutes. Flakiness runs are listed under "Flakiness" below.
+
 ## How to run
 
 From the project root, in PowerShell:
@@ -48,11 +63,12 @@ Results go to `_e2e_data\run-<timestamp>\`:
 | Suite | Result |
 |---|---|
 | API on real data (`npm run e2e`, 5 files) | **16/16 pass**, also inside the orchestrator |
-| Backend `npm test` | 490/490 (34 files) |
+| Backend `npm test` | 493/493 (34 files) |
 | ezbiz `flutter test` | 196/196; `flutter analyze` unchanged at 89 |
 | Phone: probe and device approval | pass (login refused, ID read, whitelisted, next run logged in) |
-| Phone: flows 1–6 | **not green yet**: the last run's failures were two test bugs, fixed after that run and not yet re-run (see below) |
-| Fake printer | 14 unit tests pass; 32 app-generated jobs decode cleanly; the 2 jobs the phone printed in the last run pass |
+| Phone: flows 1–6 (N, R, C) | **98/98 checks** |
+| Bill PDFs from the app's own PDF code | 6/6 (heading, number of the series, TOTAL; R has CGST+SGST; C has the composition line and no tax; N has no GSTIN) |
+| Fake printer | 16 unit tests; **14/14 jobs** in the run: test prints at 58/80 mm in text and image mode, plus the real N, R and C bills, each printed after saving and again from history |
 | whitelist_admin on the phone (§5) | not done (no time left) |
 
 ### API suite (against TEST01, all pass)
@@ -93,11 +109,14 @@ Results go to `_e2e_data\run-<timestamp>\`:
 
 ### Phone suite (`ezbiz/integration_test/e2e_test.dart`)
 
-**Last run:** probe and approval passed, two test prints reached the fake printer, and the R/C switches worked. The flows failed on two problems in the test itself, not the app:
-1. **Customer tap:** `find.text('CASH')` also matched the search field holding "CASH", so the test tapped the field instead of the customer row. Now it matches only a `Text`.
-2. **Settings screen:** controls high up the screen (paper width) weren't built while the list was scrolled down. The new `reveal()` scrolls until they exist.
+All flows pass on the USB phone (Android 16). Scrolling the full list of 2181 items takes about 108 s.
 
-Both fixes are committed (ezbiz `ef6559f`) but haven't run on the phone yet. **Next step:** one `.\backend\scripts\e2e-run.ps1` run, then fix whatever it shows.
+**Test fixes on the way to green** (the app itself needed none):
+- **Customer tap:** `find.text('CASH')` also matched the search field holding "CASH". The test now matches only a `Text`.
+- **Settings screen:** controls high up the screen weren't built while the list was scrolled down. The new `reveal()` scrolls until they exist.
+- **Item scroll:** the test was scrolling the page instead of the item list. It now scrolls the list that holds the item cards.
+- **Order history:** the order number is 1, so "text containing 1" matched other rows. The test now matches `Order #N` exactly.
+- **Edit save:** the test tapped "Save Order" while the item dialog was still closing. It now waits for the dialog to be gone, for the "Save changes?" confirmation, and for the edit page to close. No fixed delays.
 
 **What each flow checks, against `money.dart` first and then the server:**
 1. **Item list:** scroll to the last item; rows seen = server total, no duplicates, every row has a name and a rate, and wholesale is shown as text.
@@ -120,9 +139,32 @@ Both fixes are committed (ezbiz `ef6559f`) but haven't run on the phone yet. **N
 | Repo | Commit | Fix |
 |---|---|---|
 | ezbiz | `07cca11` | The Settings "Sample bill R" printed CGST 18.01 on 200 @ 18 %, so its tax rows came to 1 paisa more than the total. Its "Cut" test printed 46-character lines on 32-column paper. In image mode, logos lost their greys (now dithered at print size, as in text mode). Three unit tests cover these. |
+| backend | `db60def` | **"Can't reach the server" on a bill saved after a pause.** Node closes idle keep-alive connections after 5 s, but the app's HTTP client keeps them for 15 s. A POST sent 5–15 s after the previous request could reuse a socket the server had already closed; the C credit bill failed this way in one run. The server now keeps idle connections for 65 s. In production nginx keeps connections for 75 s, so the race mostly doesn't happen there, but direct callers on port 8080 benefit. A unit test covers it. |
+| backend | `e80282d` | The fake printer compared the Settings sample bills (`7/26-27`) with the database. Bills outside the company's series are now not compared; a missing number inside the series still fails. |
 | backend | `4c95345` | `restore-prod-dump.ps1` failed whenever its output was redirected to a log: mongorestore writes to stderr, which PowerShell 5.1 turns into an error. Also, `create-test-company.js` gained `--items all`, `--customers all`, `--password-env` and `--skip-masters`, with a unit test. |
 
 No backend money or response-shape issue was found.
+
+## Receipt review (looked at each bill PNG)
+
+**N bill `TEST-001/26-27`, 80 mm text mode**
+- Logo, BILL, no GSTIN.
+- Line 2 × 100.00 = 200.01.
+- Old balance + this bill − received = new balance.
+
+**R bill `TEST-003/26-27`**
+- TAX INVOICE, GSTIN, place of supply Kerala (32).
+- Taxable 169.50 + CGST 15.26 + SGST 15.25 = 200.01; the odd paisa goes to CGST, as specified.
+- The tax summary rows add up.
+
+**C bill `TEST-005/26-27`**
+- BILL OF SUPPLY with the composition line directly under it, and no tax lines.
+
+**Sample bills at 58 mm**
+- Text mode fits 32 columns, and image mode fills 384 dots.
+- Free qty takes three extra lines (see below).
+
+**Observation, not a money issue:** N and C bills print the rate as 100.00 with an amount of 200.01 for qty 2. The stored rate is 84.75 before 18 % tax, which is 100.005 with tax; the amount uses the unrounded value, as the cart formula does everywhere. A customer may ask why 2 × 100.00 = 200.01.
 
 ## Fake printer findings not changed
 
@@ -140,13 +182,20 @@ No backend money or response-shape issue was found.
 | Order create with Chrome PDF | 350 ms |
 | 20 parallel bills | 288 ms |
 | `check-order-totals` over all real data | 2.6 s |
-| Whole run: API, APK build, 4 phone phases, cleanup | about 9 minutes |
+| Whole run: API, APK build, 4 phone phases, cleanup | 9 minutes |
+| Phone: scroll through all 2181 items | 108 s |
 
 ## Receipt PNGs
 
-**Last run:** `_e2e_data\run-20261202-203906\printer\`
-- `job-001.png`: 58 mm width ruler. It fits 32 columns and the partial-cut mark is there.
-- `job-002.png`: logo test (raster). The logo is sharp.
+**Full green run:** `_e2e_data\run-20261202-212928\printer\`, 14 jobs, all pass.
+
+| Jobs | What |
+|---|---|
+| 001–004 | 58 mm: ruler, logo, sample bill N in text mode, sample bill N in image mode |
+| 005–008 | 80 mm: the same four |
+| 009–010 | N bill `TEST-001/26-27`, printed and reprinted |
+| 011–012 | R bill `TEST-003/26-27`, printed and reprinted |
+| 013–014 | C bill `TEST-005/26-27`, printed and reprinted |
 
 **Validation set from the printer build:** 32 jobs written by the app's own code, decoded in the scratchpad (not kept):
 - N, R and C sample bills at 58 and 80 mm, in text and image mode, with a logo;
@@ -166,7 +215,24 @@ All decode with no unknown commands.
 - **Bluetooth printing on a real printer:** pairing, permissions dialog, paper and cut. Use `ezbiz/docs/printer_testing.md`.
 - **Real paper:** print darkness, ₹ in text mode (prints "Rs."), Malayalam and Hindi in image mode.
 - **System UI the suite doesn't drive:** the Share sheet, the gallery picker for the logo and Bluetooth pairing.
-- **whitelist_admin on the phone** (§5).
+- **whitelist_admin on the phone** (§5): not done in either session (time).
+
+## Flakiness
+
+After the full green run, the phone suite ran twice more (`-Only phone`):
+
+| Run | Result |
+|---|---|
+| `run-20261202-213854` | **green**: 98/98, PDFs 6/6, printer 14/14 |
+| `run-20261202-214849` | **1 check failed**: flow 1 stopped at the test's 8-minute scroll cap with 1308 of 2181 rows seen. Every other check passed (97/98), and so did PDFs 6/6 and printer 14/14 |
+
+**Not fixed yet** (hard stop). In every other run the same scroll took 107–109 s; here it took more than 480 s, after four back-to-back runs on the phone. Likely causes:
+- the phone throttling under heat;
+- the catalogue getting slower as it holds more rows, which a rep with a long list would also feel.
+
+Next steps:
+- **Settle the cause:** time the scroll per 100 rows, and watch `dumpsys thermalservice` during the run.
+- **Change the test's stop rule:** stop when the app has no more pages to load, not after a time cap. Never lower the row count.
 
 ## Dropping the restored database
 
