@@ -7,6 +7,11 @@
   .\backend\scripts\e2e-run.ps1 -Restore C:\dumps\ezbiz-dump-2026-12-01.tgz
   .\backend\scripts\e2e-run.ps1 -Only api            # api | phone | print | admin
   .\backend\scripts\e2e-run.ps1 -KeepCompany         # leave TEST01 for a look afterwards
+  .\backend\scripts\e2e-run.ps1 -Device <adb serial>  # a USB phone instead of the emulator
+
+  Target: the Android emulator (AVD -Avd, default Offline_Order_API_35). If no
+  emulator is running it is started headless and shut down at the end; one
+  that was already running is left running. A phone only with -Device.
 
   Local only: Mongo 127.0.0.1:27018 and Redis 127.0.0.1:6386 (docker compose),
   the backend on 127.0.0.1:8080, the fake printer on 127.0.0.1:9101. The phone
@@ -20,7 +25,10 @@
 param(
   [string]$Restore,
   [ValidateSet('all', 'api', 'phone', 'print', 'admin')][string]$Only = 'all',
-  [switch]$KeepCompany
+  [switch]$KeepCompany,
+  # A phone is used only when named here (adb serial); otherwise the emulator.
+  [string]$Device,
+  [string]$Avd = 'Offline_Order_API_35'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -73,7 +81,8 @@ function Native([string]$logFile, [string]$exe, [string[]]$argv, [string]$cwd = 
 
 function Invoke-Adb([string[]]$argv) {
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  $out = (& adb.exe @argv 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  $pre = if ($script:serial -and $argv[0] -ne 'devices') { @('-s', $script:serial) } else { @() }
+  $out = (& adb.exe @($pre + $argv) 2>&1 | ForEach-Object { "$_" }) -join "`n"
   $ErrorActionPreference = $old
   return $out.Trim()
 }
@@ -131,6 +140,41 @@ function Invoke-PhonePhase([string]$phase) {
     Log "  phase $phase`: no report (exit $code)"
   }
   return $report
+}
+
+function AdbDevices { @((Invoke-Adb @('devices')) -split "`n" | Where-Object { $_ -match "`tdevice$" } | ForEach-Object { ($_ -split "`t")[0] }) }
+
+# The emulator by default (started headless when none is running); a phone
+# only with -Device.
+function Select-Device {
+  if ($script:serial) { return }
+  if ($Device) {
+    if ((AdbDevices) -notcontains $Device) { Fail "device $Device is not in 'adb devices'" }
+    $script:serial = $Device
+    Log "  target: $Device (-Device)"
+    return
+  }
+  $emu = @(AdbDevices | Where-Object { $_ -like 'emulator-*' })
+  if ($emu.Count -eq 0) {
+    $exe = Join-Path $env:LOCALAPPDATA 'Android\Sdk\emulator\emulator.exe'
+    if (-not (Test-Path $exe)) { Fail "emulator not found at $exe" }
+    Log "  starting emulator $Avd (headless)"
+    $script:emuProc = Start-Process -FilePath $exe -ArgumentList @('-avd', $Avd, '-no-window', '-no-audio', '-no-boot-anim') -PassThru -WindowStyle Hidden `
+      -RedirectStandardOutput (Join-Path $run 'emulator.log') -RedirectStandardError (Join-Path $run 'emulator.err.log')
+    $end = (Get-Date).AddSeconds(300)
+    while (($emu = @(AdbDevices | Where-Object { $_ -like 'emulator-*' })).Count -eq 0) {
+      if ((Get-Date) -gt $end -or $script:emuProc.HasExited) { Fail 'emulator did not appear in adb devices (emulator.err.log)' }
+      Start-Sleep 2
+    }
+  }
+  $script:serial = $emu[0]
+  $end = (Get-Date).AddSeconds(300)
+  while ((Invoke-Adb @('shell', 'getprop', 'sys.boot_completed')) -ne '1') {
+    if ((Get-Date) -gt $end) { Fail "emulator $($script:serial) did not finish booting" }
+    Start-Sleep 2
+  }
+  $how = if ($script:emuProc) { 'started by this run' } else { 'already running' }
+  Log "  target: $($script:serial) (emulator, $how)"
 }
 
 function RestorePhone {
@@ -233,10 +277,8 @@ try {
 
   # ---- 7. phone
   if ($Only -in 'all', 'phone', 'print') {
-    Step '7. phone over USB'
-    $devs = @((Invoke-Adb @('devices')) -split "`n" | Where-Object { $_ -match "`tdevice$" })
-    if ($devs.Count -ne 1) { Fail "need exactly one phone in 'adb devices' (found $($devs.Count))" }
-    $script:serial = ($devs[0] -split "`t")[0]
+    Step '7. device (emulator unless -Device)'
+    Select-Device
     foreach ($pkg in @($APP_ID, 'com.example.whitelist_admin')) {
       $info = Invoke-Adb @('shell', 'dumpsys', 'package', $pkg)
       if ($info -match 'versionName=' -and $info -notmatch 'DEBUGGABLE') {
@@ -300,6 +342,34 @@ try {
     Log "  PDFs: $(@($pdfChecks | Where-Object { $_.ok }).Count)/$($pdfChecks.Count) pass"
   }
 
+  # ---- 7b. whitelist_admin on the device
+  if ($Only -in 'all', 'admin') {
+    Step '7b. whitelist_admin (local test admin E2EADMIN)'
+    Select-Device
+    $info = Invoke-Adb @('shell', 'dumpsys', 'package', 'com.example.whitelist_admin')
+    if ($info -match 'versionName=' -and $info -notmatch 'DEBUGGABLE') {
+      Fail 'com.example.whitelist_admin is installed as a RELEASE build on the device; uninstall it yourself first if that is OK.'
+    }
+    Invoke-Adb @('reverse', 'tcp:8080', 'tcp:8080') | Out-Null
+    $script:phoneTouched = $true
+    $env:E2E_PW_ADMIN = NewPassword
+    Native (Join-Path $run 'company.log') 'node' @('scripts/create-test-admin.js', '--user', 'E2EADMIN', '--password-env', 'E2E_PW_ADMIN') | Out-Null
+    $script:adminCreated = $true
+    $env:E2E_OUT = $run
+    $env:E2E_PHASE = 'admin'
+    Log 'admin suite (log: phone-admin.log)'
+    $code = Native (Join-Path $run 'phone-admin.log') 'flutter' @('drive', '-d', $script:serial, '--driver', 'test_driver/integration_test.dart', '--target', 'integration_test/admin_e2e_test.dart',
+      '--dart-define=API_BASE_URL=http://127.0.0.1:8080', '--dart-define=E2E_ADMIN=E2EADMIN', "--dart-define=E2E_ADMIN_PASSWORD=$($env:E2E_PW_ADMIN)", "--dart-define=E2E_COMP=$COMP") $admin -AllowFail
+    $json = Join-Path $run 'phone-admin.json'
+    $report = if (Test-Path $json) { Get-Content $json -Raw | ConvertFrom-Json } else { $null }
+    $checks = if ($report) { @($report.checks) } else { @() }
+    $failed = @($checks | Where-Object { -not $_.ok })
+    if (-not $checks.Count) { $failed = @([pscustomobject]@{ flow = 'admin'; name = 'no report'; detail = 'see phone-admin.log' }) }
+    $results.admin = [ordered]@{ exit = $code; checks = $checks.Count; failed = $failed.Count; failures = @($failed | ForEach-Object { "$($_.name): $($_.detail)" }) }
+    foreach ($f in $failed) { Log "  FAIL [admin] $($f.name)" }
+    Log "  admin: $($checks.Count - $failed.Count)/$($checks.Count) checks passed (exit $code)"
+  }
+
   # ---- 8. printer results
   if ($procs.printer) {
     Step '8. fake printer results'
@@ -322,6 +392,11 @@ try {
 } finally {
   Step 'cleanup'
   try { RestorePhone } catch { Log "  phone restore failed: $($_.Exception.Message)" }
+  if ($script:emuProc -and -not $script:emuProc.HasExited) {
+    Invoke-Adb @('emu', 'kill') | Out-Null
+    if (-not $script:emuProc.WaitForExit(60000)) { Stop-Process -Id $script:emuProc.Id -Force -ErrorAction SilentlyContinue }
+    Log '  emulator shut down (started by this run)'
+  }
   foreach ($k in @('printer', 'backend')) {
     $p = $procs[$k]
     if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Log "  stopped $k" }
@@ -331,7 +406,10 @@ try {
   } else {
     Log "  kept $COMP (-KeepCompany)"
   }
-  Remove-Item Env:E2E_PW_API, Env:E2E_PW_BILL -ErrorAction SilentlyContinue
+  if ($script:adminCreated) {
+    try { Native (Join-Path $run 'company.log') 'node' @('scripts/create-test-admin.js', '--remove', '--user', 'E2EADMIN') -AllowFail | Out-Null; Log '  removed test admin E2EADMIN' } catch { Log "  remove test admin failed: $($_.Exception.Message)" }
+  }
+  Remove-Item Env:E2E_PW_API, Env:E2E_PW_BILL, Env:E2E_PW_ADMIN -ErrorAction SilentlyContinue
   $results | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $run 'summary.json') -Encoding utf8
   Log "summary: $(Join-Path $run 'summary.json')"
 }
