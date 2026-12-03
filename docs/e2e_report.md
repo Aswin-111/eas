@@ -241,3 +241,81 @@ The restored production data stays in local Mongo for re-runs. To drop it:
 ```powershell
 docker exec ezbiz_mongodb mongosh ezbiz --quiet --eval "db.dropDatabase()"
 ```
+
+## Session 3 (2026-12-03): emulator, slow scroll, GSTIN, admin
+
+**Target:** from now on the Android emulator (AVD `Offline_Order_API_35`).
+- `e2e-run.ps1` uses it by default: it starts the emulator headless if none is running, waits for boot, and shuts it down only if it started it.
+- A phone is used only with `-Device <adb serial>`.
+- Every adb call now passes `-s <serial>`, so a connected phone is never touched by accident.
+
+### Slow scroll: verdict
+
+The phone slowed down; the app does not. On the emulator (debug build), time per 100 rows across all 2181 items stays flat and even falls:
+
+| Measure | Start of list | End of list |
+|---|---|---|
+| Time per 100 rows | 3.7 s | 2.1 s |
+| Average frame build | 32 ms (first 300 rows, includes warm-up) | 12 ms (last 300 rows) |
+
+- **Page loads:** each takes about 0.4 s of spinner.
+- **Conclusion:** the phone's single 8-minute run, after four back-to-back runs, was the phone (heat). Nothing in the app changed for speed.
+- **Code notes:** each page copies the list (two reference copies per page, O(n)), which measures as negligible. The list is a lazy `ListView.builder`.
+- **New stop rule:** stop when the list is at its end and the app starts no further page load (its spinner never appears); a 20-minute cap only guards against a hang.
+- **Recorded on every run** in `phone-main.json → item_scroll`: time per 100 rows, page load times and frame build times.
+
+### Customer GSTINs
+
+Real customers (1575, test companies excluded):
+
+| `cust_gst` | Customers |
+|---|---|
+| Valid GSTIN | 870 |
+| Empty string | 630 |
+| Malformed: 15 characters, wrong format or check character | 70 |
+| Malformed: shorter typos (13–14 characters) | 5 |
+
+There are **no 3-character placeholder codes**; that earlier note was wrong.
+
+**Backend** (already correct; now covered by a test, `2b88e80`):
+- A customer GSTIN that isn't valid counts as none: the bill shows `customer.gstin` as "".
+- Place of supply is the company's state, and tax is CGST+SGST, never IGST.
+- The test covers a wrong check character, a short typo and 3-character codes.
+
+**App** (`35e294b`): the bill (screen, print and PDF) prints a customer GSTIN only when it has the GSTIN shape, so a bad value in an older or foreign bill never prints.
+
+### Item tax outside 0–40 %
+
+Only one item: **item code 821** (company 110111), tax 185. Probably meant to be 18.5.
+
+### Keep-alive
+
+Already as asked: `keepAliveTimeout` 65 s, `headersTimeout` 66 s; the test checks headersTimeout > keepAliveTimeout (`db60def`).
+
+### Bugs found on the emulator
+
+**Fixed: empty-cart message overflow** (`4ac0e4f`).
+- The message under "Your cart is empty" overflowed when the space left was short, e.g. with the keyboard open.
+- The emulator run logged a 3.3 px RenderFlex overflow at `userdetail.dart:944`.
+- It now scrolls. A widget test at the emulator's screen size fails before the fix and passes after.
+
+**Open: page header on a tall keyboard.**
+- With a keyboard taller than about 328 dp on a 780 dp screen, the cart page's header (customer card + search) no longer fits above it, and that page Column overflows too.
+- It's a layout decision (for example, hide the customer card while typing), so I didn't change it.
+
+### whitelist_admin on the emulator
+
+New suite `whitelist_admin/integration_test/admin_e2e_test.dart`, run by `e2e-run.ps1 -Only admin` and in the full run. It uses a local-only test admin E2EADMIN:
+- `scripts/create-test-admin.js` refuses any non-local MONGO_URI and only touches admins it created.
+- The admin is removed at cleanup.
+
+The flow:
+1. A wrong password shows a friendly message.
+2. Log in.
+3. Company search: type, clear, type again.
+4. Open TEST01; every device on the server is listed.
+5. Approve (add) a test device, checked on the server.
+6. A duplicate add shows a friendly message and saves nothing.
+7. Revoke (delete) it, checked on the server.
+
+The production default URL is unchanged (`API_BASE_URL` dart-define, plain HTTP in debug builds only).
