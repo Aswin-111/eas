@@ -258,6 +258,22 @@ describe("money and tax", () => {
     expect(local.tax_summary.kind).toBe("CGST_SGST");
   });
 
+  it("a customer GSTIN that isn't valid counts as none: not printed, not used for place of supply or IGST", async () => {
+    await settings(BASE);
+    // Real data has 15-character GSTINs with a wrong check character, short
+    // typos and placeholder codes; all must behave like an empty GSTIN.
+    const badChecksum = GSTIN_KA.slice(0, 14) + (GSTIN_KA[14] === "4" ? "5" : "4");
+    for (const bad of [badChecksum, GSTIN_KA.slice(0, 13), "NA ", "XXX"]) {
+      await CustMast.updateOne({ cust_code: "1001" }, { $set: { cust_gst: bad } });
+      const b = (await postBill(LINES)).body.bill;
+      expect(b.customer.gstin, bad).toBe("");
+      expect(b.inter_state, bad).toBe(false);
+      expect(b.tax_summary.kind, bad).toBe("CGST_SGST");
+      expect(b.place_of_supply, bad).toEqual({ code: "27", name: "Maharashtra" });
+      expect(b.total_paise).toBe(expected.total_paise);
+    }
+  });
+
   it("C and N show no tax; totals identical to R", async () => {
     for (const gst_type of ["C", "N"]) {
       await settings({ ...BASE, gst_type });
