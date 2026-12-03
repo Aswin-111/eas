@@ -339,3 +339,42 @@ The production default URL is unchanged (`API_BASE_URL` dart-define, plain HTTP 
 - **Earlier emulator run** (`run-20261203-161015`): one flake. The C phase couldn't tap Login because the emulator's keyboard covered it. Fixed in the test (ezbiz `46c7d55` and later): it closes the keyboard and scrolls the button into view before tapping, as a rep would.
 - **whitelist_admin:** the wrong-password step passed ("Invalid credentials", a friendly message). The correct login then didn't go through. The screenshot shows the password field still holding the 30-character wrong password, so the test's second text entry never replaced it. The server answered correctly. This is a test-side problem, not yet fixed (hard stop). Next step: clear the field explicitly before typing again, and confirm the field's value before tapping Sign in.
 - **Flakiness:** the two extra phone runs on the emulator were not done this session (hard stop).
+
+## Session 4 (2026-12-03): keyboard layout, admin green
+
+### Order page with a tall keyboard (decided by the owner)
+
+**Change** (ezbiz `918ff26`): while the item search has focus and the keyboard is open, the customer card collapses to a one-line bar (`CustomerBar`) with the customer's name.
+- Tapping the bar expands the full card; the full card returns when the keyboard closes.
+- The edit-order page, which has the same card and search, behaves the same way.
+- No change to data, flow or order contents.
+
+**Widget tests** (`test/small_screen_layout_test.dart`, 360×640 dp, keyboards 260 / 328 / 400 dp):
+- **Order page:** the search box, the first result and the customer's name stay visible, with no overflow. Tapping the bar expands the card, and closing the keyboard restores it. With the keyboard open but the search not focused, the full card stays.
+- **Edit order** (catalogue search focused): the same checks.
+
+**Other screens at the same sizes:**
+
+| Screen | Result |
+|---|---|
+| Login | no overflow |
+| Printer settings | no overflow |
+| Cart with items (no text field there, so no keyboard) | no overflow |
+| **Bill payment sheet** | overflowed by 66 px with the amount field focused and a 328 dp keyboard. Now it scrolls (`5dab3c6`) and "Save Bill" stays reachable; the test fails without the fix |
+
+### whitelist_admin
+
+**Green:** 9/9 checks in `-Only admin` (`run-20261203-171027`). Three test-side causes were fixed (whitelist_admin `1298aa3`, `f92f4f8`), with no app change:
+1. **Re-entered fields:** a re-typed field kept its old value. The test now focuses, clears, types, and confirms the field's value.
+2. **Taps during a page slide:** taps now wait until transitions have settled.
+3. **App-wide SnackBar:** the duplicate-device SnackBar outlived its page and covered "Delete device". Taps now wait until no SnackBar is showing.
+
+**Wording note for the owner:** the duplicate message says "This device is already whitelisted for this comp_code". It's friendly enough to pass, but "comp_code" is internal wording.
+
+### Runs
+
+**Full run 1** (`run-20261203-165558`):
+- API 16/16; phone 48 + 25 + 25; PDFs 6/6; printer 14/14.
+- Admin 8/9: the SnackBar issue, fixed afterwards and confirmed green in the admin-only run.
+
+**Not done (hard stop):** a full run with every fix together, and the two extra full runs for flakiness.
