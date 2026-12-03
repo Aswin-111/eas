@@ -319,3 +319,23 @@ The flow:
 7. Revoke (delete) it, checked on the server.
 
 The production default URL is unchanged (`API_BASE_URL` dart-define, plain HTTP in debug builds only).
+
+### Session 3 results
+
+**Full run on the emulator:** `run-20261203-162925`.
+
+| Part | Result |
+|---|---|
+| API suite | 16/16 |
+| Phone, main phase (gst N) | 48/48 checks |
+| Phone, R phase | 25/25 checks |
+| Phone, C phase | 25/25 checks |
+| Bill PDFs | 6/6 |
+| Fake printer | 14/14 jobs |
+| whitelist_admin | **not green** |
+| Cleanup | all done: emulator shut down, TEST01 and E2EADMIN removed |
+
+- **Item scroll on this run:** first 100 rows 2.3 s, last 100 rows 1.8 s, still flat.
+- **Earlier emulator run** (`run-20261203-161015`): one flake. The C phase couldn't tap Login because the emulator's keyboard covered it. Fixed in the test (ezbiz `46c7d55` and later): it closes the keyboard and scrolls the button into view before tapping, as a rep would.
+- **whitelist_admin:** the wrong-password step passed ("Invalid credentials", a friendly message). The correct login then didn't go through. The screenshot shows the password field still holding the 30-character wrong password, so the test's second text entry never replaced it. The server answered correctly. This is a test-side problem, not yet fixed (hard stop). Next step: clear the field explicitly before typing again, and confirm the field's value before tapping Sign in.
+- **Flakiness:** the two extra phone runs on the emulator were not done this session (hard stop).
