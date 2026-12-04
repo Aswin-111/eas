@@ -116,7 +116,7 @@ export const login = async (req, res) => {
     // 3. Device whitelist (per company).
     const macAddress = String(credential(req.body?.mac_address) ?? "").trim();
     if (!macAddress) {
-      return sendError(res, 400, "mac_address is required");
+      return sendError(res, 400, "Device ID is required.");
     }
 
     const comps = [...new Set(matches.map((u) => String(u.comp_code)))];

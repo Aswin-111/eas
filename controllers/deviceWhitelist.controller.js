@@ -19,12 +19,12 @@ const deviceWhitelistController = {
       const added_by = req.admin?.username || "";
 
       if (!comp_code || !mac_address || !label) {
-        return sendError(res, 400, "comp_code, mac_address, and label are all required");
+        return sendError(res, 400, "Company, device ID and label are all required.");
       }
 
       const existing = await WhitelistedDevice.findOne({ comp_code, mac_address }).lean();
       if (existing) {
-        return sendError(res, 409, "This device is already whitelisted for this comp_code", {
+        return sendError(res, 409, "This device is already approved for this company.", {
           data: existing,
         });
       }
@@ -42,7 +42,7 @@ const deviceWhitelistController = {
       });
     } catch (error) {
       if (error?.code === 11000) {
-        return sendError(res, 409, "This device is already whitelisted for this comp_code");
+        return sendError(res, 409, "This device is already approved for this company.");
       }
       return sendServerError(res, error, "addWhitelistedDevice");
     }
@@ -58,7 +58,7 @@ const deviceWhitelistController = {
       const label = String(req.body?.label || "").trim();
 
       if (!device_id) {
-        return sendError(res, 400, "device_id is required");
+        return sendError(res, 400, "Device not specified.");
       }
       if (!label) {
         return sendError(res, 400, "label is required");
@@ -95,7 +95,7 @@ const deviceWhitelistController = {
       const comp_code = String(req.query?.comp_code || "").trim();
 
       if (!comp_code) {
-        return sendError(res, 400, "comp_code is required");
+        return sendError(res, 400, "Company is required.");
       }
 
       const devices = await WhitelistedDevice.find({ comp_code })
@@ -120,7 +120,7 @@ const deviceWhitelistController = {
       const { device_id } = req.params;
 
       if (!device_id) {
-        return sendError(res, 400, "device_id is required");
+        return sendError(res, 400, "Device not specified.");
       }
       if (!mongoose.Types.ObjectId.isValid(device_id)) {
         return sendError(res, 404, "Whitelisted device not found");

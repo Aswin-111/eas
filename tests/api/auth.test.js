@@ -201,7 +201,7 @@ describe("non-unique user_name across companies", () => {
     await seedTenant("C001");
     const res = await api().post("/login").send({ user_name: "rep1", user_password: TEST_PASSWORD });
     expect(res.status).toBe(400);
-    expect(res.body.message).toBe("mac_address is required");
+    expect(res.body.message).toBe("Device ID is required.");
   });
 
   it("/billing-admin-sec: two companies match the password → first match, like main (no 409)", async () => {

@@ -59,17 +59,20 @@ describe("admin device whitelist", () => {
   it("validates input and refuses duplicates", async () => {
     const missing = await api().post("/admin/whitelist-device").set(admin()).send({ comp_code: "C001", mac_address: OTHER });
     expect(missing.status).toBe(400);
-    expect(missing.body.message).toBe("comp_code, mac_address, and label are all required");
+    expect(missing.body.message).toBe("Company, device ID and label are all required.");
 
     await api().post("/admin/whitelist-device").set(admin()).send({ comp_code: "C001", mac_address: OTHER, label: "A" });
     const dup = await api().post("/admin/whitelist-device").set(admin()).send({ comp_code: "C001", mac_address: OTHER, label: "B" });
     expect(dup.status).toBe(409);
+    // Plain words for the admin app (status and fields unchanged).
+    expect(dup.body.message).toBe("This device is already approved for this company.");
+    expect(dup.body.msg).toBe(dup.body.message);
     expect(dup.body.data.label).toBe("A");
     expect(await WhitelistedDevice.countDocuments()).toBe(1);
 
     const noComp = await api().get("/admin/whitelisted-devices").set(admin());
     expect(noComp.status).toBe(400);
-    expect(noComp.body.message).toBe("comp_code is required");
+    expect(noComp.body.message).toBe("Company is required.");
   });
 
   it("returns 404/400 for bad device ids and labels", async () => {
