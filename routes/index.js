@@ -10,8 +10,9 @@ import deviceWhitelistController from "../controllers/deviceWhitelist.controller
 import { login, billingAdminLogin } from "../controllers/auth.controller.js";
 import { appGuard, billingRouteGuard } from "../middleware/billingGuard.js";
 import { loginLimiter } from "../middleware/loginLimiter.js";
-import { requireModule } from "../middleware/modules.js";
+import { requireModule, requireAnyModule } from "../middleware/modules.js";
 import * as billController from "../controllers/bill.controller.js";
+import { getInsightsReport } from "../controllers/insights.controller.js";
 
 // App (sales rep) routes: JWT + device whitelist + token-origin/tenant guard.
 const appAuth = [auth, appGuard];
@@ -36,6 +37,8 @@ router.post("/shopdetails", appAuth, custController.getAllShopDetails);
 router.post("/orders", appAuth, orders, custController.orders);
 router.post("/create-customer", appAuth, custController.createCustomer);
 router.get("/order-reports", appAuth, orders, custController.getOrderReports);
+// Insights (docs/INSIGHTS.md): orders count with module O, bills with module B.
+router.get("/insights", appAuth, requireAnyModule("O", "B"), getInsightsReport);
 router.get(
   "/orders/:ord_no",
   appAuth,
