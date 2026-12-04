@@ -18,3 +18,18 @@ export const requireModule = (module) => async (req, res, next) => {
     return sendServerError(res, err, "requireModule");
   }
 };
+
+/**
+ * Like requireModule but passes when the company has any of `modules`
+ * (GET /insights: orders and/or bills; each part counts only with its module).
+ */
+export const requireAnyModule = (...modules) => async (req, res, next) => {
+  try {
+    const company = await getCompany(req.comp_code);
+    req.company = company;
+    if (!modules.some((m) => company.modules.includes(m))) return sendError(res, 403, MESSAGES[modules[0]]);
+    return next();
+  } catch (err) {
+    return sendServerError(res, err, "requireAnyModule");
+  }
+};
