@@ -128,8 +128,19 @@ function Invoke-PhonePhase([string]$phase) {
   $log = Join-Path $run "phone-$phase.log"
   Log "phone phase $phase (log: phone-$phase.log)"
   Invoke-Adb @('shell', 'am', 'force-stop', $APP_ID) | Out-Null # keeps the app's data (device ID)
-  $code = Native $log 'flutter' @('drive', '-d', $script:serial, '--no-pub', '--driver', 'test_driver/integration_test.dart', '--target', 'integration_test/e2e_test.dart', '--use-application-binary', $script:apk, '--keep-app-running') $ezbiz -AllowFail
+  $driveArgs = @('drive', '-d', $script:serial, '--no-pub', '--driver', 'test_driver/integration_test.dart', '--target', 'integration_test/e2e_test.dart', '--use-application-binary', $script:apk, '--keep-app-running')
+  $code = Native $log 'flutter' $driveArgs $ezbiz -AllowFail
   $json = Join-Path $run "phone-$phase.json"
+  # The emulator's adb link sometimes drops right at the start of a phase
+  # ("Service has disappeared", no report written, no app crash in logcat).
+  # Retry such a phase once; the retry is logged and kept in its own log.
+  if (-not (Test-Path $json) -and (Select-String -Path $log -Pattern 'Service has disappeared' -Quiet)) {
+    Log "  phase $phase`: driver lost the app (adb link dropped); retrying once (log: phone-$phase-retry.log)"
+    $script:results["phone-$phase-retried"] = $true
+    $log = Join-Path $run "phone-$phase-retry.log"
+    Invoke-Adb @('shell', 'am', 'force-stop', $APP_ID) | Out-Null
+    $code = Native $log 'flutter' $driveArgs $ezbiz -AllowFail
+  }
   $report = if (Test-Path $json) { Get-Content $json -Raw | ConvertFrom-Json } else { $null }
   if ($report -and $phase -ne 'probe' -and $report.approved -eq $false) {
     $script:results["phone-$phase"] = [ordered]@{ exit = $code; checks = 0; failed = 1; failures = @("device $($report.device_id) not approved (app reinstalled?)") }
