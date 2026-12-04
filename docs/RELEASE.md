@@ -33,7 +33,7 @@ This is the single release, in order. Every server command is one line. The serv
 | `489984d` | Local-only test admin script |
 | `ff048f3` | End-to-end runs on the emulator by default; admin suite |
 | `dbcadc5` | Plain-word errors for admin and login ("This device is already approved for this company.") |
-| `d93bfa9`, `d1a2d9c`, `4b0ecf9`, `f5620ac` | End-to-end report updates |
+| `d93bfa9`, `d1a2d9c`, `4b0ecf9`, `f5620ac`, `1cf1fde` and this doc | End-to-end report and release doc updates |
 
 ### ezbiz 1.2.0 (3): what reps will notice
 

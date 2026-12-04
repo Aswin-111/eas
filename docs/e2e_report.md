@@ -378,3 +378,42 @@ The production default URL is unchanged (`API_BASE_URL` dart-define, plain HTTP 
 - Admin 8/9: the SnackBar issue, fixed afterwards and confirmed green in the admin-only run.
 
 **Not done (hard stop):** a full run with every fix together, and the two extra full runs for flakiness.
+
+## Session 5 (2026-12-04): final verification
+
+**Plain wording:** admin and login errors no longer show internal names (`dbcadc5`, whitelist_admin `84d783d`).
+- The duplicate device message is now "This device is already approved for this company."
+- Others: "Company is required.", "Company, device ID and label are all required.", "Device not specified.", "Device ID is required." (login), "Sign-in failed. Please try again." (admin app).
+- Status codes and response fields are unchanged, and billing-software messages are untouched.
+- The admin suite now checks the exact duplicate message.
+
+**Three green full runs in a row** on the emulator, with every fix in:
+
+| Run | API | Phone N/R/C | PDFs | Printer | Admin |
+|---|---|---|---|---|---|
+| `run-20261204-153823` | 16/16 | 48 + 25 + 25 | 6/6 | 14/14 | 9/9 |
+| `run-20261204-155229` | 16/16 | 48 + 25 + 25 | 6/6 | 14/14 | 9/9 |
+| `run-20261204-160157` | 16/16 | 48 + 25 + 25 | 6/6 | 14/14 | 9/9 |
+
+**Before the count of three:**
+- One run stopped at once because Docker Desktop wasn't running after a restart (clear message in `docker.log`). Starting Docker fixed it, and the restored data was intact.
+- One run's admin check counted device rows before the list had loaded. The test now waits for the rows (whitelist_admin `33b136c`), and the count started again.
+
+**Release check:**
+
+| Check | Result |
+|---|---|
+| Backend `npm test` | 496/496 |
+| ezbiz | `flutter test` 207/207; `flutter analyze` 89 (baseline, no new issues) |
+| whitelist_admin | `flutter test` 40/40; analyze clean |
+| ezbiz release APK | 1.2.0+3, 68.8 MB, built |
+| whitelist_admin release APK | 1.1.0+2, 46.9 MB, built |
+
+Both APKs build without R8 missing-class messages and point at the production URL by default.
+
+The backend suite fails when run while the APKs build (in-memory Mongo start-up times out under load). Run alone, it passes.
+
+**Screenshots:** `current_ui_screenshots/` in the project root (outside every repo), from the last run.
+- 50 screens: login, device approval, orders, edit order, printer settings, N/R/C bills, history and whitelist_admin.
+- `receipts/`: 14 receipt images.
+- They show item and customer names from the restored production data, so keep the folder local.
