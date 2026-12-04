@@ -34,6 +34,7 @@ This is the single release, in order. Every server command is one line. The serv
 | `ff048f3` | End-to-end runs on the emulator by default; admin suite |
 | `dbcadc5` | Plain-word errors for admin and login ("This device is already approved for this company.") |
 | `d93bfa9`, `d1a2d9c`, `4b0ecf9`, `f5620ac`, `1cf1fde` and this doc | End-to-end report and release doc updates |
+| `696eb61` (merge of `feat/insights`) | New `GET /insights` for the app's Insights screen. App-only and additive: it only reads data, and no existing route changes (`INSIGHTS.md`) |
 
 ### ezbiz 1.2.0 (3): what reps will notice
 
@@ -57,6 +58,19 @@ Reps can keep using the old app until they install this one; the server supports
 - **Lists stay on screen** if a refresh fails; a short message says so.
 - **Devices without a name** show "Unnamed device".
 - **Errors in plain words**, for example "This device is already approved for this company."
+
+## EzBiz redesign (1.3.0) — waiting for owner approval
+
+- The redesign lives on the ezbiz branch `feat/redesign`. It does not ship with this release.
+- It is merged into `main` only after the owner approves, as ONE `--no-ff` merge commit:
+
+```
+git checkout main && git merge --no-ff feat/redesign
+```
+
+- Record that merge hash in `ezbiz/docs/redesign/ROLLBACK_UI.md`. That file also explains how to bring the old UI back (`git revert -m 1 <merge-hash>`) and how to bring the redesign back again (revert the revert).
+- It needs a backend with `GET /insights`. Without it, the Insights screen falls back quietly to the app's own figures.
+- Review APKs (project root, outside the repos): `review_builds/ezbiz-1.3.0-redesign-arm64.apk` and `review_builds/ezbiz-1.3.0-redesign-armv7.apk`.
 
 ## 0. Before you start (on the server, in the backend folder)
 
@@ -206,6 +220,21 @@ cd whitelist_admin && flutter build apk --release
 ```
 
 Output: `build/app/outputs/flutter-apk/app-release.apk`, version 1.1.0 (2).
+
+**Per-ABI APKs (for the 1.3.0 build; 1.2.0 stays universal as above):**
+
+```
+cd ezbiz && flutter build apk --release --target-platform android-arm,android-arm64 --android-project-arg=ezbiz-abi-splits=true --android-project-arg=disable-abi-filtering=true
+```
+
+- Outputs are in `build/app/outputs/apk/release/`:
+  - `app-arm64-v8a-release.apk`: give this to almost every rep. It runs on any phone from the last ~6 years.
+  - `app-armeabi-v7a-release.apk`: only for old 32-bit phones. If the arm64 APK says "App not installed" on an old phone, give this one.
+- x86_64 is not built or handed out.
+- Both APKs have the same versionCode, with no per-ABI offsets (the project's Gradle config does this). So either one installs over the 1.2.0 universal APK, and later universal or per-ABI updates install over them.
+- Do NOT use `flutter build apk --split-per-abi`. It adds versionCode offsets (1000/2000).
+- After this command, the Flutter tool prints a "Built …app-release.apk" line. That line refers to an older file. Take the APKs from `build/app/outputs/apk/release/`.
+- Not sure of a phone's ABI? Check Settings → About phone, or just try arm64 first.
 
 **Handing out:**
 - Reps can keep the old APK until they install 1.2.0; the server supports both.
