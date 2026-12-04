@@ -336,3 +336,169 @@ describe("GET /insights — IST day of createdAt", () => {
     expect(r.body.totals.orders_count).toBe(0);
   });
 });
+
+describe("GET /insights — per company module (isolation)", () => {
+  // Every rep is U1, so only comp_code separates them. TEA is sold everywhere.
+  const COMPANIES = {
+    C101: { modules: ["O"] }, // orders only
+    C102: { modules: ["B"] }, // bills only
+    C103: { modules: ["O", "B"] },
+    C104: { modules: ["O", "B"] }, // unrelated, large numbers
+  };
+  const OWN_CODES = {
+    C101: ["O-TEA", "O-BUN", "TEA", "O-CXL", "O-STRAY"],
+    C102: ["B-RICE", "B-DAL", "TEA", "B-STRAY"],
+    C103: ["OB-SOAP", "OB-OIL", "TEA", "OB-OLD"],
+    C104: ["X-GOLD", "X-SILVER", "X-BRASS", "X-COPPER", "TEA"],
+  };
+  const as = (comp_code) => appHeaders({ comp_code });
+
+  beforeEach(async () => {
+    for (const [comp_code, { modules }] of Object.entries(COMPANIES)) {
+      await seedTenant(comp_code);
+      await setModules(modules, comp_code);
+    }
+    // C101 (O): two orders (the second is 11 Nov IST), one cancelled; a stray bill (no B module).
+    await order({ comp_code: "C101", createdAt: "2026-11-10T06:00:00Z", net: 120.5, lines: [{ code: "O-TEA", qty: 2, total: 70.5 }, { code: "O-BUN", qty: 5, total: 50 }] });
+    await order({ comp_code: "C101", createdAt: "2026-11-10T19:00:00Z", net: 33.33, lines: [{ code: "TEA", qty: 1, total: 33.33 }] });
+    await order({ comp_code: "C101", createdAt: "2026-11-25T06:00:00Z", net: 999, status_flag: "C", lines: [{ code: "O-CXL", total: 999 }] });
+    await bill({ comp_code: "C101", createdAt: "2026-11-10T06:00:00Z", paise: 77700, received: 77700, pay_mode: "CASH", lines: [{ code: "O-STRAY", total: 777 }] });
+    // C102 (B): three bills; a stray order (no O module).
+    await bill({ comp_code: "C102", createdAt: "2026-11-12T06:00:00Z", paise: 25050, received: 25050, pay_mode: "CASH", lines: [{ code: "B-RICE", qty: 5, total: 250.5 }] });
+    await bill({ comp_code: "C102", createdAt: "2026-11-12T08:00:00Z", paise: 1999, received: 0, pay_mode: "CREDIT", lines: [{ code: "TEA", qty: 1, total: 19.99 }] });
+    await bill({ comp_code: "C102", createdAt: "2026-11-20T06:00:00Z", paise: 4000, received: 4000, pay_mode: "UPI", lines: [{ code: "B-DAL", qty: 2, total: 40 }] });
+    await order({ comp_code: "C102", createdAt: "2026-11-12T06:00:00Z", net: 555, lines: [{ code: "B-STRAY", total: 555 }] });
+    // C103 (O+B): an order and two bills in range, one order in the previous period.
+    await order({ comp_code: "C103", createdAt: "2026-11-15T06:00:00Z", net: 210, lines: [{ code: "OB-SOAP", qty: 4, total: 200 }, { code: "TEA", qty: 1, total: 10 }] });
+    await bill({ comp_code: "C103", createdAt: "2026-11-15T09:00:00Z", paise: 15000, received: 10000, pay_mode: "UPI", lines: [{ code: "OB-OIL", qty: 1, total: 150 }] });
+    await bill({ comp_code: "C103", createdAt: "2026-11-30T06:00:00Z", paise: 500, received: 500, pay_mode: "CASH", lines: [{ code: "TEA", qty: 1, total: 5 }] });
+    await order({ comp_code: "C103", createdAt: "2026-10-20T06:00:00Z", net: 45, lines: [{ code: "OB-OLD", qty: 1, total: 45 }] });
+    // C104: big numbers on the same days and in the previous period.
+    for (const createdAt of ["2026-11-10T06:00:00Z", "2026-11-12T06:00:00Z", "2026-11-15T06:00:00Z", "2026-11-20T06:00:00Z", "2026-10-20T06:00:00Z"]) {
+      await order({ comp_code: "C104", createdAt, net: 100000, lines: [{ code: "X-GOLD", qty: 10, total: 50000 }, { code: "TEA", qty: 100, total: 50000 }] });
+      await bill({ comp_code: "C104", createdAt, paise: 9000000, received: 9000000, pay_mode: "CASH", lines: [{ code: "X-SILVER", qty: 9, total: 90000 }] });
+      await bill({ comp_code: "C104", createdAt, paise: 8000000, received: 0, pay_mode: "CREDIT", lines: [{ code: "X-BRASS", qty: 8, total: 80000 }] });
+      await bill({ comp_code: "C104", createdAt, paise: 7000000, received: 7000000, pay_mode: "UPI", lines: [{ code: "X-COPPER", qty: 7, total: 70000 }] });
+    }
+  });
+
+  // Totals recomputed from the company's own documents in the DB (current range).
+  async function ownTotals(comp_code, modules) {
+    const start = new Date("2026-11-05T18:30:00Z");
+    const end = new Date("2026-12-05T18:30:00Z");
+    const t = { orders_paise: 0, orders_count: 0, bills_paise: 0, bills_count: 0, collected_paise: 0 };
+    if (modules.includes("O")) {
+      for (const o of await OrdMast.collection.find({ comp_code, createdAt: { $gte: start, $lt: end }, status_flag: { $ne: "C" } }).toArray()) {
+        t.orders_paise += Math.round(o.trx_netamount * 100);
+        t.orders_count += 1;
+      }
+    }
+    if (modules.includes("B")) {
+      for (const b of await BillTrxMast.collection.find({ comp_code, createdAt: { $gte: start, $lt: end }, status: { $ne: "C" } }).toArray()) {
+        t.bills_paise += b.total_paise;
+        t.bills_count += 1;
+        t.collected_paise += b.received_paise;
+      }
+    }
+    return { ...t, sales_paise: t.orders_paise + t.bills_paise, avg_bill_paise: t.bills_count ? Math.round(t.bills_paise / t.bills_count) : 0 };
+  }
+
+  function expectNoForeignData(body, comp_code) {
+    const foreign = Object.entries(OWN_CODES).filter(([c]) => c !== comp_code).flatMap(([, codes]) => codes).filter((code) => !OWN_CODES[comp_code].includes(code));
+    for (const it of body.top_items) {
+      expect(OWN_CODES[comp_code]).toContain(it.item_code);
+      expect(foreign).not.toContain(it.item_code);
+    }
+    const sum = (key) => body.daily.reduce((s, d) => s + d[key], 0);
+    for (const key of ["orders_paise", "orders_count", "bills_paise", "bills_count", "collected_paise", "sales_paise"]) {
+      expect(sum(key)).toBe(body.totals[key]);
+    }
+  }
+
+  it("orders-only company: only its own orders; bill figures are 0", async () => {
+    const res = await get(RANGE, as("C101"));
+    expect(res.status).toBe(200);
+    const totals = { sales_paise: 15383, orders_paise: 15383, orders_count: 2, bills_paise: 0, bills_count: 0, collected_paise: 0, avg_bill_paise: 0 };
+    expect(res.body.totals).toEqual(totals);
+    expect(res.body.totals).toEqual(await ownTotals("C101", ["O"]));
+    expect(res.body.previous_totals).toMatchObject({ sales_paise: 0, orders_count: 0, bills_count: 0 });
+    expect(res.body.daily.filter((d) => d.sales_paise || d.orders_count || d.bills_count)).toEqual([
+      { date: "2026-11-10", sales_paise: 12050, orders_paise: 12050, bills_paise: 0, orders_count: 1, bills_count: 0, collected_paise: 0 },
+      { date: "2026-11-11", sales_paise: 3333, orders_paise: 3333, bills_paise: 0, orders_count: 1, bills_count: 0, collected_paise: 0 },
+    ]);
+    expect(res.body.top_items).toEqual([
+      { item_code: "O-TEA", item_name: "Item O-TEA", value_paise: 7050, qty: 2 },
+      { item_code: "O-BUN", item_name: "Item O-BUN", value_paise: 5000, qty: 5 },
+      { item_code: "TEA", item_name: "Item TEA", value_paise: 3333, qty: 1 },
+    ]);
+    expect(res.body.payment_mix).toEqual({ cash_paise: 0, upi_paise: 0, credit_paise: 0, cash_count: 0, upi_count: 0, credit_count: 0 });
+    expect(res.body.months.at(-2)).toEqual({ month: "2026-11", sales_paise: 15383, orders_paise: 15383, bills_paise: 0, mtd: false });
+    expectNoForeignData(res.body, "C101");
+  });
+
+  it("bills-only company: 200 (not 403), only its own bills; order figures are 0", async () => {
+    const res = await get(RANGE, as("C102"));
+    expect(res.status).toBe(200);
+    const totals = { sales_paise: 31049, orders_paise: 0, orders_count: 0, bills_paise: 31049, bills_count: 3, collected_paise: 29050, avg_bill_paise: 10350 };
+    expect(res.body.totals).toEqual(totals);
+    expect(res.body.totals).toEqual(await ownTotals("C102", ["B"]));
+    expect(res.body.previous_totals).toMatchObject({ sales_paise: 0, orders_count: 0, bills_count: 0 });
+    expect(res.body.daily.filter((d) => d.sales_paise || d.orders_count || d.bills_count)).toEqual([
+      { date: "2026-11-12", sales_paise: 27049, orders_paise: 0, bills_paise: 27049, orders_count: 0, bills_count: 2, collected_paise: 25050 },
+      { date: "2026-11-20", sales_paise: 4000, orders_paise: 0, bills_paise: 4000, orders_count: 0, bills_count: 1, collected_paise: 4000 },
+    ]);
+    expect(res.body.top_items).toEqual([
+      { item_code: "B-RICE", item_name: "Item B-RICE", value_paise: 25050, qty: 5 },
+      { item_code: "B-DAL", item_name: "Item B-DAL", value_paise: 4000, qty: 2 },
+      { item_code: "TEA", item_name: "Item TEA", value_paise: 1999, qty: 1 },
+    ]);
+    expect(res.body.payment_mix).toEqual({ cash_paise: 25050, upi_paise: 4000, credit_paise: 1999, cash_count: 1, upi_count: 1, credit_count: 1 });
+    expect(res.body.months.at(-2)).toEqual({ month: "2026-11", sales_paise: 31049, orders_paise: 0, bills_paise: 31049, mtd: false });
+    expectNoForeignData(res.body, "C102");
+  });
+
+  it("orders + bills company: only its own orders and bills, current and previous period", async () => {
+    const res = await get(RANGE, as("C103"));
+    expect(res.status).toBe(200);
+    const totals = { sales_paise: 36500, orders_paise: 21000, orders_count: 1, bills_paise: 15500, bills_count: 2, collected_paise: 10500, avg_bill_paise: 7750 };
+    expect(res.body.totals).toEqual(totals);
+    expect(res.body.totals).toEqual(await ownTotals("C103", ["O", "B"]));
+    expect(res.body.previous_totals).toEqual({ sales_paise: 4500, orders_paise: 4500, orders_count: 1, bills_paise: 0, bills_count: 0, collected_paise: 0, avg_bill_paise: 0 });
+    expect(res.body.previous_daily.filter((d) => d.sales_paise)).toEqual([
+      { date: "2026-10-20", sales_paise: 4500, orders_paise: 4500, bills_paise: 0, orders_count: 1, bills_count: 0, collected_paise: 0 },
+    ]);
+    expect(res.body.daily.filter((d) => d.sales_paise || d.orders_count || d.bills_count)).toEqual([
+      { date: "2026-11-15", sales_paise: 36000, orders_paise: 21000, bills_paise: 15000, orders_count: 1, bills_count: 1, collected_paise: 10000 },
+      { date: "2026-11-30", sales_paise: 500, orders_paise: 0, bills_paise: 500, orders_count: 0, bills_count: 1, collected_paise: 500 },
+    ]);
+    expect(res.body.top_items).toEqual([
+      { item_code: "OB-SOAP", item_name: "Item OB-SOAP", value_paise: 20000, qty: 4 },
+      { item_code: "OB-OIL", item_name: "Item OB-OIL", value_paise: 15000, qty: 1 },
+      { item_code: "TEA", item_name: "Item TEA", value_paise: 1500, qty: 2 }, // its order line + its bill line only
+    ]);
+    expect(res.body.payment_mix).toEqual({ cash_paise: 500, upi_paise: 15000, credit_paise: 0, cash_count: 1, upi_count: 1, credit_count: 0 });
+    expect(res.body.months.slice(-3)).toEqual([
+      { month: "2026-10", sales_paise: 4500, orders_paise: 4500, bills_paise: 0, mtd: false },
+      { month: "2026-11", sales_paise: 36500, orders_paise: 21000, bills_paise: 15500, mtd: false },
+      { month: "2026-12", sales_paise: 0, orders_paise: 0, bills_paise: 0, mtd: true },
+    ]);
+    expectNoForeignData(res.body, "C103");
+  });
+
+  it("each rep sees exactly its company's own totals and items, never another company's", async () => {
+    for (const [comp_code, { modules }] of Object.entries(COMPANIES)) {
+      const res = await get(RANGE, as(comp_code));
+      expect(res.status).toBe(200);
+      expect(res.body.totals).toEqual(await ownTotals(comp_code, modules));
+      expectNoForeignData(res.body, comp_code);
+    }
+    // the unrelated company's own numbers, for scale
+    const big = await get(RANGE, as("C104"));
+    expect(big.body.totals).toMatchObject({ orders_paise: 4 * 10000000, orders_count: 4, bills_paise: 4 * 24000000, bills_count: 12 });
+    expect(big.body.top_items.map((i) => i.item_code)).toEqual(["X-SILVER", "X-BRASS", "X-COPPER", "TEA", "X-GOLD"]);
+    // C001 (no modules set → ["O"], no data) sees nothing at all
+    const empty = await get(RANGE, appHeaders());
+    expect(empty.body.totals).toMatchObject({ sales_paise: 0, orders_count: 0, bills_count: 0 });
+    expect(empty.body.top_items).toEqual([]);
+  });
+});
