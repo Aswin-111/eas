@@ -513,3 +513,24 @@ Real-Chrome PDF timing was not measured.
     - if two companies share a billing username, it may send an optional `comp_code` in the `/billing-admin-sec` body (without it, the first match is used, as on main).
 13. **Network:** make sure port 8080 is reachable only from the reverse proxy (bind or firewall it to localhost), and that nginx sets `X-Forwarded-For` with `$proxy_add_x_forwarded_for`. The login limiter trusts one proxy hop (review RA2).
 14. **Run the one-off duplicate-username check** before deploying: in `mongosh` (read-only), `db.usermasts.aggregate([{$group:{_id:"$user_name",n:{$sum:1},comps:{$addToSet:"$comp_code"}}},{$match:{n:{$gt:1}}}])`. On `/login`, users listed there with the same password in two companies get 409 unless only one company has their device whitelisted.
+
+## 8. Fixes found by the end-to-end runs (2026-12-02 to 2026-12-04)
+
+Details are in `e2e_report.md`. None of these changes what a customer pays, and none changes the billing software's response shape.
+
+| Repo | Commit | Fix |
+|---|---|---|
+| backend | `db60def` | Idle connections are kept 65 s (`headersTimeout` 66 s). A bill saved 5–15 s after the previous request no longer fails with "Can't reach the server". |
+| backend | `4c95345` | The restore script no longer fails when its output is logged. The test-company script can copy all masters and reads passwords from env. |
+| backend | `2b88e80` | Test: an invalid customer GSTIN counts as none (not printed; no IGST). The behaviour was already right. |
+| backend | `dbcadc5` | Admin and login errors in plain words: "This device is already approved for this company.", "Company is required.", "Device ID is required." Status codes and fields are unchanged; billing-software messages are untouched. |
+| ezbiz | `07cca11` | Settings test prints: the sample tax invoice is no longer 1 paisa off, the cut test fits 58 mm, and image-mode logos keep their greys. |
+| ezbiz | `4ac0e4f` | The empty-cart message scrolls instead of overflowing. |
+| ezbiz | `35e294b` | The bill prints a customer GSTIN only when it has the GSTIN shape. |
+| ezbiz | `918ff26` | While searching with the keyboard open, the customer card collapses to a one-line bar (order and edit pages). |
+| ezbiz | `5dab3c6` | The payment sheet scrolls above a tall keyboard. |
+| whitelist_admin | `84d783d` | Sign-in failure in plain words. |
+
+**Still open for the owner:**
+- **Printed rate on N/C bills:** for example 2 × 100.00 = 200.01, because the stored rate is unrounded. Waiting for your answer.
+- **Item code 821** (110111) has tax 185, probably meant to be 18.5.

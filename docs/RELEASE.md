@@ -9,6 +9,55 @@ This is the single release, in order. Every server command is one line. The serv
 | Node | **≥ 22.12.0** (puppeteer 25) |
 | New env variable | `HOST` (step 3). Nothing else is new or renamed since `2df04ae` |
 
+## What's in this release
+
+### Backend: commits since production `2df04ae`
+
+| Commit | What it does |
+|---|---|
+| `1312b43` | Billing mode spec |
+| `ba39b6b` | Billing mode server: company settings, bill numbering, bills, balances and stock |
+| `f7d67ae` | Bills are refused until the company's GST type is set |
+| `0e2866f`, `8001803` | Spec clarifications (Stage 2, printing rules) |
+| `0b88c54` | Local end-to-end setup and the test-company script |
+| `74dc602` | `HOST` setting for the listen address (default 0.0.0.0) |
+| `2517ac7` | Puppeteer 25 (needs Node ≥ 22.12) |
+| `ea90e6d` | Release prep: `ensure-indexes`, compatibility tests, release docs |
+| `4c95345` | Test-company script: copy all masters; passwords from env; restore script logs correctly |
+| `61021ee` | Real-data API end-to-end suite (`npm run e2e`) |
+| `d3239b4` | Fake ESC/POS printer for end-to-end runs |
+| `fdcb068` | One-command end-to-end orchestrator and report |
+| `db60def` | Idle connections kept 65 s (no more "can't reach server" after a pause) |
+| `e80282d`, `55cdb8a` | End-to-end checks: sample prints, bill PDFs, refused devices |
+| `2b88e80` | Test: an invalid customer GSTIN counts as none on bills |
+| `489984d` | Local-only test admin script |
+| `ff048f3` | End-to-end runs on the emulator by default; admin suite |
+| `dbcadc5` | Plain-word errors for admin and login ("This device is already approved for this company.") |
+| `d93bfa9`, `d1a2d9c`, `4b0ecf9`, `f5620ac` | End-to-end report updates |
+
+### ezbiz 1.2.0 (3): what reps will notice
+
+- **New Bill** (only for companies with billing switched on):
+  - pick a customer, add items, and confirm the "Bills can't be edited after saving" warning;
+  - choose Cash, UPI or Credit (part payments allowed);
+  - get a numbered bill with old and new balance.
+- **Bills list:** see past bills, open, reprint or share them as PDF.
+- **Printing:** to Bluetooth or Wi-Fi receipt printers (58 or 80 mm), with your own logo, test prints in Settings, and several copies.
+- **Correct totals:** changing quantity no longer changes the rate, and discounts stay when a line is reopened.
+- **Wholesale rate** shown (read-only) on items.
+- **Clearer messages** when the server can't be reached, and nothing is lost when you retry.
+- **While searching items** with the keyboard open, the customer card shrinks to a one-line bar, so the results stay visible. Tap it to see the full card.
+- **Payment screen** scrolls above a tall keyboard.
+
+Reps can keep using the old app until they install this one; the server supports both.
+
+### whitelist_admin 1.1.0 (2): what admins will notice
+
+- **Company search** keeps up with fast typing, and old results never overwrite newer ones.
+- **Lists stay on screen** if a refresh fails; a short message says so.
+- **Devices without a name** show "Unnamed device".
+- **Errors in plain words**, for example "This device is already approved for this company."
+
 ## 0. Before you start (on the server, in the backend folder)
 
 ```
