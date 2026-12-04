@@ -113,8 +113,12 @@ function BuildPhoneApk {
     '--dart-define=E2E_USER=TESTBILL',
     "--dart-define=E2E_PASSWORD=$($env:E2E_PW_BILL)"
   )
+  # Packages come from the local pub cache only (one offline `pub get`, then
+  # --no-pub everywhere): a pub.dev outage can't break a run.
+  Log 'resolving packages offline (log: phone-pub.log)'
+  Native (Join-Path $run 'phone-pub.log') 'flutter' @('pub', 'get', '--offline') $ezbiz | Out-Null
   Log 'building the debug APK with the E2E suite (log: phone-build.log)'
-  Native (Join-Path $run 'phone-build.log') 'flutter' (@('build', 'apk', '--debug', '--target', 'integration_test/e2e_test.dart') + $defs) $ezbiz | Out-Null
+  Native (Join-Path $run 'phone-build.log') 'flutter' (@('build', 'apk', '--debug', '--no-pub', '--target', 'integration_test/e2e_test.dart') + $defs) $ezbiz | Out-Null
   $script:apk = Join-Path $ezbiz 'build\app\outputs\flutter-apk\app-debug.apk'
 }
 
@@ -124,7 +128,7 @@ function Invoke-PhonePhase([string]$phase) {
   $log = Join-Path $run "phone-$phase.log"
   Log "phone phase $phase (log: phone-$phase.log)"
   Invoke-Adb @('shell', 'am', 'force-stop', $APP_ID) | Out-Null # keeps the app's data (device ID)
-  $code = Native $log 'flutter' @('drive', '-d', $script:serial, '--driver', 'test_driver/integration_test.dart', '--target', 'integration_test/e2e_test.dart', '--use-application-binary', $script:apk, '--keep-app-running') $ezbiz -AllowFail
+  $code = Native $log 'flutter' @('drive', '-d', $script:serial, '--no-pub', '--driver', 'test_driver/integration_test.dart', '--target', 'integration_test/e2e_test.dart', '--use-application-binary', $script:apk, '--keep-app-running') $ezbiz -AllowFail
   $json = Join-Path $run "phone-$phase.json"
   $report = if (Test-Path $json) { Get-Content $json -Raw | ConvertFrom-Json } else { $null }
   if ($report -and $phase -ne 'probe' -and $report.approved -eq $false) {
@@ -358,7 +362,7 @@ try {
     $env:E2E_OUT = $run
     $env:E2E_PHASE = 'admin'
     Log 'admin suite (log: phone-admin.log)'
-    $code = Native (Join-Path $run 'phone-admin.log') 'flutter' @('drive', '-d', $script:serial, '--driver', 'test_driver/integration_test.dart', '--target', 'integration_test/admin_e2e_test.dart',
+    $code = Native (Join-Path $run 'phone-admin.log') 'flutter' @('drive', '-d', $script:serial, '--no-pub', '--driver', 'test_driver/integration_test.dart', '--target', 'integration_test/admin_e2e_test.dart',
       '--dart-define=API_BASE_URL=http://127.0.0.1:8080', '--dart-define=E2E_ADMIN=E2EADMIN', "--dart-define=E2E_ADMIN_PASSWORD=$($env:E2E_PW_ADMIN)", "--dart-define=E2E_COMP=$COMP") $admin -AllowFail
     $json = Join-Path $run 'phone-admin.json'
     $report = if (Test-Path $json) { Get-Content $json -Raw | ConvertFrom-Json } else { $null }
