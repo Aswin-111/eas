@@ -550,5 +550,15 @@ UI only: money logic, API calls, printing bytes, `device_id_v1`, app id and sign
 | ezbiz | Two cart-view overflows at text scale 1.3 with the keyboard open (360 x 640 dp), fixed with a widget test. |
 
 **Still open for the owner:**
-- **Order date (`ord_date`) is stored as the UTC date:** orders placed 00:00–05:30 IST get the previous day's date on the server. Not changed; waiting for your answer. `/insights` groups by the IST time instead, so its charts are not affected.
 - **Printed rate on N/C bills** and **item 821's tax of 185**: unchanged from section 8.
+
+## 10. Order date and time in IST (2026-12-05)
+
+The owner confirmed the billing program needs no change.
+
+- **Bug:** new orders stored `ord_date` as the UTC date and `ord_time` in the server's time zone (UTC in production). Orders placed 00:00–05:30 IST got the previous day's date and a time 5½ h behind.
+- **Fix:** `services/orderService.js` now uses the same IST helper as bills (`istDateTime`). The strings keep their format (`YYYY-MM-DD`, `HH:MM:SS`), so the response shapes are unchanged. `createdAt` / `updatedAt` are unchanged. Order lines take the master's date.
+- **Other date sources checked:** bills already used IST (date, time and the FY label, with its 1 April boundary). `/insights` groups by `createdAt` in IST. The order PDF prints the stored strings. The app only sends `ord_date`/`ord_time` back on an edit, and those are the server's own stored values. The app's history filter uses phone-local (IST) dates, which now match.
+- **Tests:** `tests/api/order-date-ist.test.js` covers orders at 23:59, 00:01, 05:29 and 05:31 IST, with the server in UTC and in Asia/Kolkata. It checks the master, the lines, `GET /orders/:no`, `/pull-ordermast` and the `/order-reports` date filter. The bill FY-boundary test also checks `bill_time`.
+- **Old records:** left unchanged. In the local copy of the 2026-12-01 dump, 1 of 1,262 orders has an `ord_date` that differs from the IST date of its `createdAt`, and it matches the UTC date.
+- **E2E** (`run-20261205-173800`): API 16/16, phone 51 + 27 + 27, PDFs 6/6, admin 9/9, printer 14/14. In phase C, `flutter drive` stalled for 20 minutes before the app started (the same start-up stall as `122051`); the watchdog stopped it and the retry passed.
