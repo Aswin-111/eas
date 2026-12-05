@@ -459,3 +459,14 @@ Two runs in between (`120404`: 5.36 / 1.43 s, `122051`: 5.82 / 3.27 s) were slow
 - A phone phase is retried once if the emulator's adb link drops.
 - A phone phase is retried once if no report appears within 20 minutes (`-PhaseTimeoutMin`). In `122051` the test stayed on the native splash: `convertFlutterSurfaceToImage()` never returned, before the app had even started.
 - Retries are logged; none were needed in the three runs above.
+
+## Release 1.3.0 (2026-12-05): ezbiz `main` after the redesign merge
+
+Two green full runs in a row on ezbiz `main` (redesign merge `d4a28af`, 1.3.0+4) and backend `main` (`/insights`, IST order dates `d92959b`):
+
+| Run | API | Phone N/R/C | PDFs | Printer | Admin | Scroll first / last 100 |
+|---|---|---|---|---|---|---|
+| `run-20261205-181819` | 16/16 | 51 + 27 + 27 | 6/6 | 14/14 | 9/9 | 2.21 s / 1.39 s |
+| `run-20261205-182947` | 16/16 | 51 + 27 + 27 | 6/6 | 14/14 | 9/9 | 1.72 s / 1.09 s |
+
+Before the merge, `run-20261205-173800` (feat/redesign with the IST fix) was green after one retry: `flutter drive` stalled for 20 minutes before the app started in phase C, and the watchdog stopped it and the retry passed.

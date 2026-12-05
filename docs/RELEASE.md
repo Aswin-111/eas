@@ -1,13 +1,25 @@
-# Release: backend (billing mode) + ezbiz 1.2.0 + whitelist_admin
+# Release 1.3.0: backend (billing mode, insights, IST order dates) + ezbiz 1.3.0 + whitelist_admin 1.1.0
 
 This is the single release, in order. Every server command is one line. The server runs the backend under pm2 as `easybiz-backend` and `itemSyncWorker`, behind nginx at `https://ezbiz.co.in/ezbizserver`.
 
 | | Value |
 |---|---|
 | Production now | `2df04ae` |
-| This release | backend `main` |
+| This release | backend `main`; ezbiz `main` 1.3.0 (4), redesign merged in `d4a28af`; whitelist_admin `main` 1.1.0 (2) |
 | Node | **≥ 22.12.0** (puppeteer 25) |
 | New env variable | `HOST` (step 3). Nothing else is new or renamed since `2df04ae` |
+| App signing certificate (SHA-256) | `26ad26ec62d971ec56066561bdb4f87625d34f0d2f768e515b045edfee18fa9d` (unchanged; step 7 checks it) |
+
+## Checklist (details in the numbered steps)
+
+1. Node ≥ 22.12 and a clean `git status` (step 0).
+2. Back up the database (step 1).
+3. Pull `main`, `npm ci --omit=dev`, install chrome-headless-shell, run `ensure-indexes` (step 2).
+4. `HOST=127.0.0.1` only if nothing else reaches port 8080 (step 3).
+5. Restart **by name**: `pm2 restart easybiz-backend itemSyncWorker` (step 4).
+6. Smoke checks: `/test`, login and an order on a throw-away company, Chrome renderer (step 5).
+7. Build the APKs, check the signing certificate, and hand them out: arm64 to almost every rep (step 7).
+8. After the deploy: create `TEST01` for the billing integration (step 9). No real company gets module B until that integration is tested.
 
 ## What's in this release
 
@@ -35,8 +47,15 @@ This is the single release, in order. Every server command is one line. The serv
 | `dbcadc5` | Plain-word errors for admin and login ("This device is already approved for this company.") |
 | `d93bfa9`, `d1a2d9c`, `4b0ecf9`, `f5620ac`, `1cf1fde` and this doc | End-to-end report and release doc updates |
 | `696eb61` (merge of `feat/insights`) | New `GET /insights` for the app's Insights screen. App-only and additive: it only reads data, and no existing route changes (`INSIGHTS.md`) |
+| `d92959b` | New orders store `ord_date` / `ord_time` in IST (before: the UTC date, so orders placed 00:00–05:30 IST got the previous day). Same string formats; old orders unchanged; the billing program needs no change (owner confirmed) |
+| `2b10b3e`, `f41e5a3`, `7127838`, `86564e6`, `0dea356` and this doc | End-to-end runner (cold boot, stuck-phase retry) and docs |
 
-### ezbiz 1.2.0 (3): what reps will notice
+### ezbiz 1.3.0 (4): what reps will notice
+
+**New look** (the redesign the owner approved): a Home dashboard with today's figures, an Insights screen with charts, a new History, an item sheet, swipe to save, and receipt-style cards. Money, printing and the server calls work exactly as in 1.2.0. To bring the old look back, see `ezbiz/docs/redesign/ROLLBACK_UI.md` (merge `d4a28af`).
+
+**Also in this version (the 1.2.0 changes, for reps who never installed 1.2.0):**
+
 
 - **New Bill** (only for companies with billing switched on):
   - pick a customer, add items, and confirm the "Bills can't be edited after saving" warning;
@@ -50,7 +69,7 @@ This is the single release, in order. Every server command is one line. The serv
 - **While searching items** with the keyboard open, the customer card shrinks to a one-line bar, so the results stay visible. Tap it to see the full card.
 - **Payment screen** scrolls above a tall keyboard.
 
-Reps can keep using the old app until they install this one; the server supports both.
+Reps can keep using the old app until they install this one; the server supports both. Printed rates show two decimals (owner decision).
 
 ### whitelist_admin 1.1.0 (2): what admins will notice
 
@@ -58,19 +77,6 @@ Reps can keep using the old app until they install this one; the server supports
 - **Lists stay on screen** if a refresh fails; a short message says so.
 - **Devices without a name** show "Unnamed device".
 - **Errors in plain words**, for example "This device is already approved for this company."
-
-## EzBiz redesign (1.3.0) — waiting for owner approval
-
-- The redesign lives on the ezbiz branch `feat/redesign`. It does not ship with this release.
-- It is merged into `main` only after the owner approves, as ONE `--no-ff` merge commit:
-
-```
-git checkout main && git merge --no-ff feat/redesign
-```
-
-- Record that merge hash in `ezbiz/docs/redesign/ROLLBACK_UI.md`. That file also explains how to bring the old UI back (`git revert -m 1 <merge-hash>`) and how to bring the redesign back again (revert the revert).
-- It needs a backend with `GET /insights`. Without it, the Insights screen falls back quietly to the app's own figures.
-- Review APKs (project root, outside the repos): `review_builds/ezbiz-1.3.0-redesign-arm64.apk` and `review_builds/ezbiz-1.3.0-redesign-armv7.apk`.
 
 ## 0. Before you start (on the server, in the backend folder)
 
@@ -205,15 +211,19 @@ If you set `HOST` in step 3, you may leave it: `2df04ae` ignores it and listens 
 
 Bills made during the release window stay in the database for when the release is retried.
 
-## 7. Build and hand out the apps (on the build PC, not the server)
+## 7. Build, check and hand out the apps (on the build PC, not the server)
+
+Build both apps from `main`. The ezbiz build makes one APK per ABI:
 
 ```
-cd ezbiz && flutter build apk --release
+cd ezbiz && flutter build apk --release --target-platform android-arm,android-arm64 --android-project-arg=ezbiz-abi-splits=true --android-project-arg=disable-abi-filtering=true
 ```
 
-- Output: `build/app/outputs/flutter-apk/app-release.apk`, version 1.2.0 (3).
-- It points at production by default (no `--dart-define`).
-- It is signed with the same key as before, so it installs over the current app.
+- Outputs are in `build/app/outputs/apk/release/`: `app-arm64-v8a-release.apk` and `app-armeabi-v7a-release.apk`, both version 1.3.0 (4).
+- They point at production by default (no `--dart-define`).
+- Ignore the "Built …app-release.apk" line the Flutter tool prints. It refers to an older file.
+- Do NOT use `flutter build apk --split-per-abi`. It adds versionCode offsets (1000/2000), and a later universal APK would then not install over it.
+- x86_64 is not built or handed out.
 
 ```
 cd whitelist_admin && flutter build apk --release
@@ -221,24 +231,32 @@ cd whitelist_admin && flutter build apk --release
 
 Output: `build/app/outputs/flutter-apk/app-release.apk`, version 1.1.0 (2).
 
-**Per-ABI APKs (for the 1.3.0 build; 1.2.0 stays universal as above):**
+**Check the signing certificate (stop if it differs).** Many reps already have the app, so every APK must be signed with the same certificate, or it won't install over theirs. Run this for each APK (`apksigner` is in the Android SDK `build-tools` folder):
 
 ```
-cd ezbiz && flutter build apk --release --target-platform android-arm,android-arm64 --android-project-arg=ezbiz-abi-splits=true --android-project-arg=disable-abi-filtering=true
+apksigner verify --print-certs <apk>
 ```
 
-- Outputs are in `build/app/outputs/apk/release/`:
-  - `app-arm64-v8a-release.apk`: give this to almost every rep. It runs on any phone from the last ~6 years.
-  - `app-armeabi-v7a-release.apk`: only for old 32-bit phones. If the arm64 APK says "App not installed" on an old phone, give this one.
-- x86_64 is not built or handed out.
-- Both APKs have the same versionCode, with no per-ABI offsets (the project's Gradle config does this). So either one installs over the 1.2.0 universal APK, and later universal or per-ABI updates install over them.
-- Do NOT use `flutter build apk --split-per-abi`. It adds versionCode offsets (1000/2000).
-- After this command, the Flutter tool prints a "Built …app-release.apk" line. That line refers to an older file. Take the APKs from `build/app/outputs/apk/release/`.
-- Not sure of a phone's ABI? Check Settings → About phone, or just try arm64 first.
+The `certificate SHA-256 digest` line must be exactly:
+
+```
+26ad26ec62d971ec56066561bdb4f87625d34f0d2f768e515b045edfee18fa9d
+```
+
+If it shows anything else, **stop. Do not hand the APK out.** Find out which key signed it, and build again with the usual one. The signing setup stays unchanged (owner decision).
+
+Copy the release files to `release_builds/1.3.0/` (project root, outside the repos): `ezbiz-1.3.0-arm64.apk`, `ezbiz-1.3.0-armv7.apk`, `whitelist_admin-1.1.0.apk`.
+
+**Which APK to give a rep:**
+- **`ezbiz-1.3.0-arm64.apk`**: almost every rep. It runs on any phone from the last ~6 years.
+- **`ezbiz-1.3.0-armv7.apk`**: only if the arm64 APK says "App not installed" (old 32-bit phones).
+- Not sure? Try arm64 first, or check Settings → About phone.
+- Both have the same versionCode (4), so either installs over 1.2.0 or the old app, and later updates install over them.
+- `whitelist_admin-1.1.0.apk` is for admins only, never for reps.
 
 **Handing out:**
-- Reps can keep the old APK until they install 1.2.0; the server supports both.
-- Billing mode needs 1.2.0, and the billing program must send `modules` with `B` (`BILLING_INTEGRATION.md` §0).
+- Reps can keep the old APK until they install 1.3.0; the server supports both.
+- Billing mode needs 1.3.0, and the billing program must send `modules` with `B` (`BILLING_INTEGRATION.md` §0).
 - Printer setup: `ezbiz/docs/printer_testing.md`.
 
 ## 8. Watch for a week, then enforce
@@ -256,3 +274,19 @@ pm2 restart easybiz-backend
 ```
 
 Those requests then get 403 instead of a log line. To undo, set `BILLING_GUARD=log` and restart.
+
+## 9. After the deploy: TEST01 for the billing integration
+
+The owner tests his billing program against a test company before any real company uses bills.
+
+1. Create TEST01 on production from one of the owner's companies. Run this on the server, in the backend folder. Billing modules O and B are on; GST type N to start:
+
+   ```
+   node scripts/create-test-company.js --from <owner comp_code> --to TEST01 --items all --customers all --user <user> --password-env TEST01_PW --gst N --modules O,B
+   ```
+
+   Set `TEST01_PW` in the shell first, so the password stays out of the shell history and the logs. The script only writes TEST01 documents and never prints the database URI or the password.
+2. The owner signs in to the ezbiz app on his phone as that user. The app shows "waiting for approval" with the device ID. **Approve that device in whitelist_admin** (company TEST01).
+3. He points his billing program at TEST01 and tests: orders, bills, the R and C GST types (change them with `node scripts/set-company-settings.js --comp TEST01 --gst_type R`, or `C` plus `--comp_gst_num`), pulls and status updates (`BILLING_INTEGRATION.md`).
+4. **Never give a real company module B until his integration has been tested on TEST01.** Until then, real companies stay on module O only.
+5. When he's done: `node scripts/create-test-company.js --remove --to TEST01`.

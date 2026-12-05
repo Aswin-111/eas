@@ -532,7 +532,7 @@ Details are in `e2e_report.md`. None of these changes what a customer pays, and 
 | whitelist_admin | `84d783d` | Sign-in failure in plain words. |
 
 **Still open for the owner:**
-- **Printed rate on N/C bills:** for example 2 × 100.00 = 200.01, because the stored rate is unrounded. Waiting for your answer.
+- ~~**Printed rate on N/C bills:**~~ **Closed (2026-12-05):** the owner decided the printed rate stays at two decimals (for example 2 × 100.00 = 200.01 when the stored rate is unrounded). No change.
 - **Item code 821** (110111) has tax 185, probably meant to be 18.5.
 
 ## 9. Redesign 1.3.0 (ezbiz `feat/redesign`, not merged; waiting for the owner)
@@ -550,7 +550,7 @@ UI only: money logic, API calls, printing bytes, `device_id_v1`, app id and sign
 | ezbiz | Two cart-view overflows at text scale 1.3 with the keyboard open (360 x 640 dp), fixed with a widget test. |
 
 **Still open for the owner:**
-- **Printed rate on N/C bills** and **item 821's tax of 185**: unchanged from section 8.
+- **Item 821's tax of 185**: unchanged from section 8. (The printed-rate item is closed: two decimals, owner decision.)
 
 ## 10. Order date and time in IST (2026-12-05)
 
