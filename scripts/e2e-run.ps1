@@ -174,7 +174,7 @@ function Select-Device {
     $exe = Join-Path $env:LOCALAPPDATA 'Android\Sdk\emulator\emulator.exe'
     if (-not (Test-Path $exe)) { Fail "emulator not found at $exe" }
     Log "  starting emulator $Avd (headless)"
-    $script:emuProc = Start-Process -FilePath $exe -ArgumentList @('-avd', $Avd, '-no-window', '-no-audio', '-no-boot-anim') -PassThru -WindowStyle Hidden `
+    $script:emuProc = Start-Process -FilePath $exe -ArgumentList @('-avd', $Avd, '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot') -PassThru -WindowStyle Hidden `
       -RedirectStandardOutput (Join-Path $run 'emulator.log') -RedirectStandardError (Join-Path $run 'emulator.err.log')
     $end = (Get-Date).AddSeconds(300)
     while (($emu = @(AdbDevices | Where-Object { $_ -like 'emulator-*' })).Count -eq 0) {
