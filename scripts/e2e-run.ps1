@@ -28,7 +28,10 @@ param(
   [switch]$KeepCompany,
   # A phone is used only when named here (adb serial); otherwise the emulator.
   [string]$Device,
-  [string]$Avd = 'Offline_Order_API_35'
+  [string]$Avd = 'Offline_Order_API_35',
+  # A phone phase with no report after this many minutes is stopped and
+  # retried once (the longest phase, main, takes about 7 minutes).
+  [int]$PhaseTimeoutMin = 20
 )
 $ErrorActionPreference = 'Stop'
 
@@ -122,6 +125,23 @@ function BuildPhoneApk {
   $script:apk = Join-Path $ezbiz 'build\app\outputs\flutter-apk\app-debug.apk'
 }
 
+# flutter drive with a watchdog: if no report appears within $PhaseTimeoutMin
+# minutes, the drive process tree is stopped and "<log>.timeout" is written.
+function Invoke-Drive([string]$log, [string[]]$driveArgs, [string]$json) {
+  $dog = Start-Job -ArgumentList $script:serial, $json, $log, $PhaseTimeoutMin -ScriptBlock {
+    param($serial, $json, $log, $min)
+    $end = (Get-Date).AddMinutes($min)
+    while ((Get-Date) -lt $end) { if (Test-Path $json) { return }; Start-Sleep -Seconds 5 }
+    if (Test-Path $json) { return }
+    Set-Content -Path "$log.timeout" -Value "no report after $min min" -Encoding utf8
+    Get-CimInstance Win32_Process -Filter "Name='dart.exe'" |
+      Where-Object { $_.CommandLine -match 'flutter_tools\.snapshot"?\s+drive\s' -and $_.CommandLine -match [regex]::Escape($serial) } |
+      ForEach-Object { & taskkill.exe /T /F /PID $_.ProcessId | Out-Null }
+  }
+  try { return (Native $log 'flutter' $driveArgs $ezbiz -AllowFail) }
+  finally { Stop-Job $dog -ErrorAction SilentlyContinue; Remove-Job $dog -Force -ErrorAction SilentlyContinue }
+}
+
 function Invoke-PhonePhase([string]$phase) {
   $env:E2E_OUT = $run
   $env:E2E_PHASE = $phase
@@ -129,17 +149,21 @@ function Invoke-PhonePhase([string]$phase) {
   Log "phone phase $phase (log: phone-$phase.log)"
   Invoke-Adb @('shell', 'am', 'force-stop', $APP_ID) | Out-Null # keeps the app's data (device ID)
   $driveArgs = @('drive', '-d', $script:serial, '--no-pub', '--driver', 'test_driver/integration_test.dart', '--target', 'integration_test/e2e_test.dart', '--use-application-binary', $script:apk, '--keep-app-running')
-  $code = Native $log 'flutter' $driveArgs $ezbiz -AllowFail
   $json = Join-Path $run "phone-$phase.json"
+  $code = Invoke-Drive $log $driveArgs $json
   # The emulator's adb link sometimes drops right at the start of a phase
-  # ("Service has disappeared", no report written, no app crash in logcat).
-  # Retry such a phase once; the retry is logged and kept in its own log.
-  if (-not (Test-Path $json) -and (Select-String -Path $log -Pattern 'Service has disappeared' -Quiet)) {
-    Log "  phase $phase`: driver lost the app (adb link dropped); retrying once (log: phone-$phase-retry.log)"
+  # ("Service has disappeared", no report written, no app crash in logcat),
+  # and the test sometimes never starts (stuck on the native splash before
+  # app.main(), watchdog stops it). Retry such a phase once; the retry is
+  # logged and kept in its own log.
+  $hung = Test-Path "$log.timeout"
+  if (-not (Test-Path $json) -and ($hung -or (Select-String -Path $log -Pattern 'Service has disappeared' -Quiet))) {
+    $why = if ($hung) { "no report after $PhaseTimeoutMin min (stuck), stopped" } else { 'driver lost the app (adb link dropped)' }
+    Log "  phase $phase`: $why; retrying once (log: phone-$phase-retry.log)"
     $script:results["phone-$phase-retried"] = $true
     $log = Join-Path $run "phone-$phase-retry.log"
     Invoke-Adb @('shell', 'am', 'force-stop', $APP_ID) | Out-Null
-    $code = Native $log 'flutter' $driveArgs $ezbiz -AllowFail
+    $code = Invoke-Drive $log $driveArgs $json
   }
   $report = if (Test-Path $json) { Get-Content $json -Raw | ConvertFrom-Json } else { $null }
   if ($report -and $phase -ne 'probe' -and $report.approved -eq $false) {
