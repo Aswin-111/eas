@@ -9,6 +9,7 @@ import OrdMast from "../models/OrdMast.js";
 import OrdTrxfile from "../models/OrdTrxfile.js";
 import Counter from "../models/Counter.js";
 import { computeOrder, computeLine, normaliseLine, fromPaise, toPaise } from "../utils/money.js";
+import { istDateTime } from "../utils/billing.js";
 
 export class HttpError extends Error {
   constructor(status, message, extra = {}) {
@@ -138,9 +139,9 @@ export async function createOrder({ comp_code, user_id, user_name, body }) {
   const prior = await existingByClientId(comp_code, client_order_id);
   if (prior) return { ...prior, duplicate: true };
 
-  const now = new Date();
-  const ord_date = now.toISOString().split("T")[0];
-  const ord_time = now.toTimeString().split(" ")[0];
+  // Calendar date and clock time in IST (Asia/Kolkata), the same as bills;
+  // the server runs in UTC. Same "YYYY-MM-DD" / "HH:MM:SS" strings as before.
+  const { date: ord_date, time: ord_time } = istDateTime(new Date());
   const cust = customer && typeof customer === "object" ? customer : {};
 
   let master;

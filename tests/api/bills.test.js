@@ -191,10 +191,10 @@ describe("numbering", () => {
     vi.setSystemTime(new Date("2027-03-31T18:29:00Z")); // 31 Mar 23:59 IST
     await postBill();
     const last = await postBill();
-    expect(last.body.bill.bill_no).toBe("S-002/26-27");
+    expect(last.body.bill).toMatchObject({ bill_no: "S-002/26-27", bill_date: "2027-03-31", bill_time: "23:59:00" });
     vi.setSystemTime(new Date("2027-03-31T18:30:00Z")); // 1 Apr 00:00 IST
     const first = await postBill();
-    expect(first.body.bill).toMatchObject({ bill_no: "S-001/27-28", fin_year: "27-28", bill_date: "2027-04-01" });
+    expect(first.body.bill).toMatchObject({ bill_no: "S-001/27-28", fin_year: "27-28", bill_date: "2027-04-01", bill_time: "00:00:00" });
 
     await settings({ ...BASE, bill_restart_each_fy: false });
     vi.setSystemTime(new Date("2028-04-01T06:00:00Z"));
