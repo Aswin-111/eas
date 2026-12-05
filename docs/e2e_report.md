@@ -417,3 +417,45 @@ The backend suite fails when run while the APKs build (in-memory Mongo start-up 
 - 50 screens: login, device approval, orders, edit order, printer settings, N/R/C bills, history and whitelist_admin.
 - `receipts/`: 14 receipt images.
 - They show item and customer names from the restored production data, so keep the folder local.
+
+## Session 6 (2026-12-05): redesign 1.3.0 review build
+
+Same suite, run against the redesign (ezbiz `feat/redesign` at `60ad1a5`, version 1.3.0+4) and the backend `main` with `GET /insights` merged.
+
+**Three green full runs in a row on the final commit** (emulator, cold boot):
+
+| Run | API | Phone N/R/C | PDFs | Printer | Admin |
+|---|---|---|---|---|---|
+| `run-20261205-151441` | 16/16 | 51 + 27 + 27 | 6/6 | 14/14 | 9/9 |
+| `run-20261205-152614` | 16/16 | 51 + 27 + 27 | 6/6 | 14/14 | 9/9 |
+| `run-20261205-153634` | 16/16 | 51 + 27 + 27 | 6/6 | 14/14 | 9/9 |
+
+The phone checks grew from 48 + 25 + 25: the swipe-to-save warning check on each bill, and the "Order #N placed" snackbar check.
+
+Earlier the same day: three green runs on `69d4e24` (`032358`, `033439`, `034527`). Then the text-scale pass found two overflows (fixed in `60ad1a5`), so the count restarted. Runs on `60ad1a5`: `041800` green, `115035` emulator died (broken quick-boot snapshot), `120404` green, `122051` phase C stuck (below). The three runs above came after the fixes.
+
+**Catalogue scroll (all 2,181 items), first / last 100 rows:**
+
+| Run | First 100 | Last 100 |
+|---|---|---|
+| Baseline (old UI, 2026-12-03) | 3.7 s | 2.1 s |
+| `run-20261205-041800` | 2.18 s | 1.35 s |
+| `run-20261205-151441` | 1.72 s | 1.51 s |
+| `run-20261205-152614` | 2.08 s | 1.05 s |
+| `run-20261205-153634` | 1.67 s | 0.92 s |
+
+Two runs in between (`120404`: 5.36 / 1.43 s, `122051`: 5.82 / 3.27 s) were slow throughout, with frame build times about 3x higher (71–77 ms against 15–30 ms per 300 rows) on unchanged scroll code. The laptop's battery was at 9 % at the time, so the CPU was probably throttled. The runs above are on the same code.
+
+**Text scale 1.3 at 360 x 640 dp, animations off** (`run-20261205-041053`): phase main 51/51, no overflow errors. Screenshots: `redesign_screens/stage-7-text130-360x640/` (36). The pass found two real overflows in the cart view with the keyboard open (`userdetail.dart`). They were fixed in `60ad1a5`, and a widget test now covers them (`test/small_screen_layout_test.dart`). Phases R and C were not run in that setup: the emulator crashed at that size and font scale. The bill screens they use are covered by the 1.3 widget tests. The emulator settings were reset afterwards.
+
+**Contrast:** `test/contrast_test.dart` checks 246 text/background pairs against WCAG (4.5:1, or 3:1 for large text). All pass, none skipped. The lowest values: 3.13 (Today card paise, large text) and 4.50 (quiet text on the splash gradient's last stop).
+
+**Reduce motion:** with animations off, the stills show at once (no fade, pulse or ring), the spinner is a still ring, and the splash skips its animation. Widget tests cover each slot, and the 1.3 run above had animations off.
+
+**Changes to the E2E setup this release:**
+- AVD RAM 2 → 4 GB and heap 256 → 512 MB.
+- Packages resolved offline (`--no-pub`), so a pub.dev outage can't break a run.
+- The emulator always cold-boots (`-no-snapshot`). A broken quick-boot snapshot made one boot take 8 minutes and then killed the emulator.
+- A phone phase is retried once if the emulator's adb link drops.
+- A phone phase is retried once if no report appears within 20 minutes (`-PhaseTimeoutMin`). In `122051` the test stayed on the native splash: `convertFlutterSurfaceToImage()` never returned, before the app had even started.
+- Retries are logged; none were needed in the three runs above.

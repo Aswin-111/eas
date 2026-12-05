@@ -534,3 +534,21 @@ Details are in `e2e_report.md`. None of these changes what a customer pays, and 
 **Still open for the owner:**
 - **Printed rate on N/C bills:** for example 2 × 100.00 = 200.01, because the stored rate is unrounded. Waiting for your answer.
 - **Item code 821** (110111) has tax 185, probably meant to be 18.5.
+
+## 9. Redesign 1.3.0 (ezbiz `feat/redesign`, not merged; waiting for the owner)
+
+UI only: money logic, API calls, printing bytes, `device_id_v1`, app id and signing are unchanged. The old UI is kept on `ui/legacy` / tag `ui-legacy-v1.2.0` (`ezbiz/docs/redesign/ROLLBACK_UI.md`).
+
+| Repo | What |
+|---|---|
+| backend | `GET /insights` (new, app-only, additive; merged with `696eb61`). Tests cover orders-only, bills-only and both-module companies; another company's data never appears. |
+| backend | E2E runs: offline packages, cold boot, one retry when the adb link drops or a phase is stuck for 20 minutes. |
+| ezbiz | New look (tokens, components, Home dashboard, Insights, History, item sheet, swipe to save, receipt card). |
+| ezbiz | No videos anywhere: illustration slots use stills with light code motion; reduce motion shows the still only. |
+| ezbiz | Text/background contrast meets WCAG (246 pairs tested); seven token colours darkened slightly. |
+| ezbiz | Per-ABI APKs keep one versionCode (opt-in Gradle splits; see RELEASE.md step 7). |
+| ezbiz | Two cart-view overflows at text scale 1.3 with the keyboard open (360 x 640 dp), fixed with a widget test. |
+
+**Still open for the owner:**
+- **Order date (`ord_date`) is stored as the UTC date:** orders placed 00:00–05:30 IST get the previous day's date on the server. Not changed; waiting for your answer. `/insights` groups by the IST time instead, so its charts are not affected.
+- **Printed rate on N/C bills** and **item 821's tax of 185**: unchanged from section 8.
