@@ -398,7 +398,8 @@ try {
     $env:E2E_PHASE = 'admin'
     Log 'admin suite (log: phone-admin.log)'
     $code = Native (Join-Path $run 'phone-admin.log') 'flutter' @('drive', '-d', $script:serial, '--no-pub', '--driver', 'test_driver/integration_test.dart', '--target', 'integration_test/admin_e2e_test.dart',
-      '--dart-define=API_BASE_URL=http://127.0.0.1:8080', '--dart-define=E2E_ADMIN=E2EADMIN', "--dart-define=E2E_ADMIN_PASSWORD=$($env:E2E_PW_ADMIN)", "--dart-define=E2E_COMP=$COMP") $admin -AllowFail
+      '--dart-define=API_BASE_URL=http://127.0.0.1:8080', '--dart-define=E2E_ADMIN=E2EADMIN', "--dart-define=E2E_ADMIN_PASSWORD=$($env:E2E_PW_ADMIN)", "--dart-define=E2E_COMP=$COMP",
+      '--dart-define=E2E_APP_USER=TESTAPI', "--dart-define=E2E_APP_PASSWORD=$($env:E2E_PW_API)", "--dart-define=E2E_APP_DEVICE=$API_DEVICE") $admin -AllowFail
     $json = Join-Path $run 'phone-admin.json'
     $report = if (Test-Path $json) { Get-Content $json -Raw | ConvertFrom-Json } else { $null }
     $checks = if ($report) { @($report.checks) } else { @() }
