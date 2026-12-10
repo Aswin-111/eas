@@ -1,11 +1,11 @@
-# Release 1.3.0: backend (billing mode, insights, IST order dates) + ezbiz 1.3.0 + whitelist_admin 1.1.0
+# Release 1.3.0: backend (billing mode, insights, IST order dates) + ezbiz 1.3.0 + whitelist_admin 1.2.0
 
 This is the single release, in order. Every server command is one line. The server runs the backend under pm2 as `easybiz-backend` and `itemSyncWorker`, behind nginx at `https://ezbiz.co.in/ezbizserver`.
 
 | | Value |
 |---|---|
 | Production now | `2df04ae` |
-| This release | backend `main`; ezbiz `main` 1.3.0 (4), redesign merged in `d4a28af`; whitelist_admin `main` 1.1.0 (2) |
+| This release | backend `main`; ezbiz `main` 1.3.0 (4), redesign merged in `d4a28af`; whitelist_admin `main` 1.2.0 (3), redesign merged in `5c0be53` |
 | Node | **≥ 22.12.0** (puppeteer 25) |
 | New env variable | `HOST` (step 3). Nothing else is new or renamed since `2df04ae` |
 | App signing certificate (SHA-256) | `26ad26ec62d971ec56066561bdb4f87625d34f0d2f768e515b045edfee18fa9d` (unchanged; step 7 checks it) |
@@ -72,12 +72,14 @@ This is the single release, in order. Every server command is one line. The serv
 
 Reps can keep using the old app until they install this one; the server supports both. Printed rates show two decimals (owner decision).
 
-### whitelist_admin 1.1.0 (2): what admins will notice
+### whitelist_admin 1.2.0 (3): what admins will notice
 
-- **Company search** keeps up with fast typing, and old results never overwrite newer ones.
-- **Lists stay on screen** if a refresh fails; a short message says so.
-- **Devices without a name** show "Unnamed device".
-- **Errors in plain words**, for example "This device is already approved for this company."
+- **Same look as the ezbiz app**: teal and amber, the EzBiz logo, and an icon-only bottom bar with Companies and Sales & billing. The gear opens Settings (who is signed in, server, version, Sign out).
+- **Companies** show "Orders" / "Bills" chips. Tap a company for its **Devices** and its **Sales & billing**.
+- **Add device** is a sheet with a **Paste** button. It pulls the ID out of the rep's "Send ID to admin" message.
+- **Sales & billing** turns New order and New bill on or off for a company, after a confirm step. It shows who changed it last, and when (IST). Reps see the change after they sign out and sign in again.
+- Needs this backend (`/admin/company-modules`). Against an older server the company list still works without chips, and Sales & billing says the server needs an update.
+- Rollback to the 1.1.0 look: `whitelist_admin/docs/ROLLBACK_UI.md`.
 
 ## 0. Before you start (on the server, in the backend folder)
 
@@ -250,7 +252,7 @@ cd ezbiz && flutter build apk --release --target-platform android-arm,android-ar
 cd whitelist_admin && flutter build apk --release
 ```
 
-Output: `build/app/outputs/flutter-apk/app-release.apk`, version 1.1.0 (2).
+Output: `build/app/outputs/flutter-apk/app-release.apk`, version 1.2.0 (3).
 
 **Check the signing certificate (stop if it differs).** Many reps already have the app, so every APK must be signed with the same certificate, or it won't install over theirs. Run this for each APK (`apksigner` is in the Android SDK `build-tools` folder):
 
@@ -266,14 +268,14 @@ The `certificate SHA-256 digest` line must be exactly:
 
 If it shows anything else, **stop. Do not hand the APK out.** Find out which key signed it, and build again with the usual one. The signing setup stays unchanged (owner decision).
 
-Copy the release files to `release_builds/1.3.0/` (project root, outside the repos): `ezbiz-1.3.0-arm64.apk`, `ezbiz-1.3.0-armv7.apk`, `whitelist_admin-1.1.0.apk`.
+Copy the release files to `release_builds/1.3.0/` (project root, outside the repos): `ezbiz-1.3.0-arm64.apk`, `ezbiz-1.3.0-armv7.apk`; and `whitelist_admin-1.2.0.apk` to `release_builds/whitelist_admin-1.2.0/`.
 
 **Which APK to give a rep:**
 - **`ezbiz-1.3.0-arm64.apk`**: almost every rep. It runs on any phone from the last ~6 years.
 - **`ezbiz-1.3.0-armv7.apk`**: only if the arm64 APK says "App not installed" (old 32-bit phones).
 - Not sure? Try arm64 first, or check Settings → About phone.
 - Both have the same versionCode (4), so either installs over 1.2.0 or the old app, and later updates install over them.
-- `whitelist_admin-1.1.0.apk` is for admins only, never for reps.
+- `whitelist_admin-1.2.0.apk` is for admins only, never for reps. It installs over 1.1.0.
 
 **Handing out:**
 - Reps can keep the old APK until they install 1.3.0; the server supports both.
