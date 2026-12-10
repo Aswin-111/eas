@@ -48,6 +48,7 @@ This is the single release, in order. Every server command is one line. The serv
 | `d93bfa9`, `d1a2d9c`, `4b0ecf9`, `f5620ac`, `1cf1fde` and this doc | End-to-end report and release doc updates |
 | `696eb61` (merge of `feat/insights`) | New `GET /insights` for the app's Insights screen. App-only and additive: it only reads data, and no existing route changes (`INSIGHTS.md`) |
 | `d92959b` | New orders store `ord_date` / `ord_time` in IST (before: the UTC date, so orders placed 00:00–05:30 IST got the previous day). Same string formats; old orders unchanged; the billing program needs no change (owner confirmed) |
+| merge of `admin-modules` (2026-12-10) | New admin routes `GET /admin/company-modules`, `GET/PUT /admin/company-modules/:comp_code` for the Whitelist Admin Sales & billing screen; `sync-compmast` also records who changed `modules`. Additive: no existing route changes shape (`BILLING_INTEGRATION.md` §7.1) |
 | `2b10b3e`, `f41e5a3`, `7127838`, `86564e6`, `0dea356` and this doc | End-to-end runner (cold boot, stuck-phase retry) and docs |
 
 ### ezbiz 1.3.0 (4): what reps will notice
@@ -178,6 +179,26 @@ curl -s -D - -o /tmp/smoke.pdf -X POST https://ezbiz.co.in/ezbizserver/orders -H
 ```
 
 Expect `200` and `X-Bill-Renderer: chrome`; `head -c 5 /tmp/smoke.pdf` prints `%PDF-`. If it shows `pdfkit`, bills still work (PDFKit fallback), but run the `--install-deps` command from step 2 and restart.
+
+Company modules from Whitelist Admin (admin routes). Sign in with your Whitelist Admin username and password:
+
+```
+curl -s -X POST https://ezbiz.co.in/ezbizserver/login -H 'Content-Type: application/json' -d '{"user_name":"<admin user>","user_password":"<admin pw>"}'
+```
+
+Copy the token (its `user.role` is `admin`).
+
+```
+curl -s -X PUT https://ezbiz.co.in/ezbizserver/admin/company-modules/SMOKE01 -H 'Authorization: Bearer <admin token>' -H 'Content-Type: application/json' -d '{"modules":["O"]}'
+```
+
+Expect `{"message":"Saved","data":{"comp_code":"SMOKE01","modules":["O"],…,"modules_updated_src":"admin"},"warnings":[…]}`.
+
+```
+curl -s https://ezbiz.co.in/ezbizserver/admin/company-modules/SMOKE01 -H 'Authorization: Bearer <admin token>'
+```
+
+Expect `"modules":["O"]`. SMOKE01 is removed in the next command, so nothing needs undoing.
 
 ```
 node scripts/create-test-company.js --remove --to SMOKE01

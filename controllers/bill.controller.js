@@ -7,6 +7,7 @@ import { HttpError } from "../services/orderService.js";
 import { createBill, getBillForRep, updateBillStatus } from "../services/billService.js";
 import { getCompany, previewNextBillNo, saveCompanySettings } from "../services/companyService.js";
 import { fromPaise } from "../utils/money.js";
+import { modulesChanged, recordModulesChange } from "../services/adminCompanyService.js";
 
 const handle = (res, where, err) => {
   if (err instanceof HttpError) return sendError(res, err.status, err.message, err.extra);
@@ -33,7 +34,11 @@ export async function syncCompMast(req, res) {
     if (!tokenComp || bodyComp !== tokenComp) {
       return sendError(res, 403, "Forbidden: you can change only your own company settings");
     }
+    const before = body && body.modules !== undefined ? (await getCompany(tokenComp)).modules : null;
     const { settings, next_bill_no } = await saveCompanySettings(tokenComp, body);
+    if (before && modulesChanged(before, settings.modules)) {
+      await recordModulesChange(tokenComp, req.user?.user_name, "billing");
+    }
     return res.status(200).json({ message: "Company settings saved", data: settings, next_bill_no });
   } catch (err) {
     return handle(res, "syncCompMast", err);

@@ -6,6 +6,7 @@ import custController from "../controllers/cust.controller.js";
 import auth from "../middleware/auth.js";
 import billingAuth from "../middleware/billingAuth.js";
 import adminAuth from "../middleware/adminAuth.js";
+import * as adminCompany from "../controllers/adminCompany.controller.js";
 import deviceWhitelistController from "../controllers/deviceWhitelist.controller.js";
 import { login, billingAdminLogin } from "../controllers/auth.controller.js";
 import { appGuard, billingRouteGuard } from "../middleware/billingGuard.js";
@@ -59,6 +60,9 @@ router.patch("/admin/whitelisted-devices/:device_id", adminAuth, deviceWhitelist
 router.delete("/admin/whitelisted-devices/:device_id", adminAuth, deviceWhitelistController.removeWhitelistedDevice);
 router.get("/admin/allcust", adminAuth, custController.getAllCustAdmin);
 router.get("/admin/compcodes", adminAuth, custController.getAllCompCodes);
+router.get("/admin/company-modules", adminAuth, adminCompany.listModules);
+router.get("/admin/company-modules/:comp_code", adminAuth, adminCompany.getModules);
+router.put("/admin/company-modules/:comp_code", adminAuth, adminCompany.putModules);
 
 router.get("/admin/companies", adminAuth, custController.getAllCompanies);
 

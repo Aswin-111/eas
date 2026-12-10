@@ -263,6 +263,9 @@ whitelist_admin/         (no VCS)
 | GET | `/admin/allcust` | 39 | CC `getAllCustAdmin` :1955 | adminAuth | `comp_code?`, `page`, `limit`, `area`, `name` | CustMast | like /allcust |
 | GET | `/admin/compcodes` | 40 | CC `getAllCompCodes` :2017 | adminAuth | `search` | **CustMast.distinct** (not CompMast) | `{count,data[]}` |
 | GET | `/admin/companies` | 42 | CC `getAllCompanies` :2047 | adminAuth | – | CompMast | `{count,data}` |
+| GET | `/admin/company-modules` | (2026-12-10) | AC `listModules` | adminAuth | `search` | CompMast ∪ CustMast (as /admin/compcodes) | `{count,data[{comp_code,comp_name,modules,gst_type_set,modules_updated_at,modules_updated_by,modules_updated_src}]}` |
+| GET | `/admin/company-modules/:comp_code` | (2026-12-10) | AC `getModules` | adminAuth | param (trimmed; letters, digits, `-`, `/`; ≤ 32) | CompMast, CustMast, UserMast | `{data:<row>}`; 404 "Company not found"; 400 bad code |
+| PUT | `/admin/company-modules/:comp_code` | (2026-12-10) | AC `putModules` | adminAuth | body `{modules}` only (other keys → 400) | CompMast via `saveCompanySettings` + `modules_updated_*` (src `admin`) | `{message:"Saved",data:<row>,warnings[]}`; 404 unknown company (never created) |
 | GET | `/sync-status/:batch_id` | 50 | CC `getSyncStatus` :1264 | billingAuth | param (no tenant check) | Redis | batch status |
 | POST | `/sync-itemmast` | 51 | CC `syncItemMast` :1171 | billingAuth | array of `{comp_code,item_code,...any}` | ItemMast (queued) | 202 `{message,batch_id,details,status_url}` |
 | POST | `/sync-custmast` | 52 | CC `syncCustMast` :1295 | billingAuth | array of `{comp_code,cust_code,...any}` | CustMast | `{message,details}` |
@@ -326,6 +329,8 @@ Headers come from `authHeaders()` (`ezbiz/lib/helper/helper.dart:19-29`): `Conte
 | (file) | temp `order_bill.pdf` | `userdetail.dart:332-336` | n/a |
 
 ## 6. whitelist_admin app
+
+> 2026-12-10: new admin routes for company modules (`GET/PUT /admin/company-modules`, `controllers/adminCompany.controller.js` = AC, `services/adminCompanyService.js`), see §4. The Whitelist Admin redesign (branch `redesign`) adds a Sales & billing screen that uses them.
 
 ### Pages
 | Page | File | Guard | Purpose |

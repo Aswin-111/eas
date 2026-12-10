@@ -32,6 +32,11 @@ const CompMastSchema = new mongoose.Schema({
   bank_ifsc: { type: String },
   upi_id: { type: String },
   settings_updated_at: { type: Date },
+  // Last change to `modules`: when, who, and from where ("admin" = Whitelist
+  // Admin, "billing" = POST /sync-compmast from the billing software).
+  modules_updated_at: { type: Date },
+  modules_updated_by: { type: String },
+  modules_updated_src: { type: String },
 });
 
 CompMastSchema.index({ comp_code: 1 }, { unique: true });

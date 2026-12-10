@@ -214,6 +214,12 @@ POST /sync-compmast
 
 `GET /company-settings` returns the same `data` and `next_bill_no` (a preview; no number is used).
 
+**`modules` can also be set from Whitelist Admin.** The admin can now turn orders and bills on or off for a company in the Whitelist Admin app (Sales & billing). The billing software and Whitelist Admin write the same setting, and the last write wins. So:
+- send `modules` only when the operator deliberately changes it in the billing software;
+- leave `modules` out of routine `sync-compmast` calls (fields you leave out keep their saved value), otherwise you undo the admin's change.
+
+The server records who changed `modules` last and from where (Whitelist Admin or the billing software). A `sync-compmast` that sends the same `modules` value as saved is not counted as a change. The response of `sync-compmast` is unchanged.
+
 ### 7.2 Importing bills
 
 | Endpoint | What it does |
